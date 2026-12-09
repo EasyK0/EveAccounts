@@ -4,6 +4,7 @@ All notable changes to EveKonta. Adding a new version at the top publishes a Git
 
 ## [Unreleased]
 
+- Removed the `evekonta.egg-info/` build folder that was committed by mistake; `*.egg-info/` is now ignored.
 - Security (Linux and macOS only; Windows keeps DPAPI): passwords are now encrypted with separate keys for encryption and for the integrity check, both derived from the master password (format F2). Data saved by older versions still opens and is written in the new format on the next save.
 - Alerts tab: pick one account to see only its alerts, and sort by "Omega ending first" or "Most urgent first". The tab title still counts urgent alerts of all accounts.
 - Omega alerts say how many days are left ("Omega ends in 2 days", "tomorrow", "today"). The alert builder can also sort Omega alerts first (expired and soonest end on top) and keep only one account's alerts; new tests cover both.
