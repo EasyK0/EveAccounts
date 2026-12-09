@@ -56,7 +56,7 @@ class Vault:
         data = text.encode("utf-8")
         if self._dpapi:
             return b"D1" + _dpapi_protect(data, self._key)
-        return b"F1" + _fallback_encrypt(data, self._key)
+        return b"F2" + _fallback_encrypt(data, self._key)
 
     def decrypt(self, blob: bytes | None) -> str:
         if not blob:
@@ -65,15 +65,58 @@ class Vault:
         tag, body = blob[:2], blob[2:]
         if tag == b"D1":
             return _dpapi_unprotect(body, self._key).decode("utf-8")
-        if tag == b"F1":
+        if tag == b"F2":
             return _fallback_decrypt(body, self._key).decode("utf-8")
+        if tag == b"F1":  # older data: still readable, written again as F2 on the next save
+            return _fallback_decrypt_v1(body, self._key).decode("utf-8")
         raise ValueError(tr("Unknown encrypted data format"))
 
 
 # --- fallback (non-Windows) -------------------------------------------------
+# Only the standard library is available, so this is an HMAC-SHA256 counter-mode
+# keystream with encrypt-then-MAC. F2 uses separate keys for encryption and for
+# the MAC, both derived from the vault key; F1 (older data) used the vault key
+# for both and is only decrypted.
 
 
-def _keystream(key: bytes, nonce: bytes, length: int) -> bytes:
+def _subkeys(key: bytes) -> tuple[bytes, bytes]:
+    enc = hmac.new(key, b"evekonta-f2-encrypt", hashlib.sha256).digest()
+    mac = hmac.new(key, b"evekonta-f2-mac", hashlib.sha256).digest()
+    return enc, mac
+
+
+def _hmac_keystream(key: bytes, nonce: bytes, length: int) -> bytes:
+    out = bytearray()
+    counter = 0
+    while len(out) < length:
+        out += hmac.new(key, nonce + counter.to_bytes(8, "big"), hashlib.sha256).digest()
+        counter += 1
+    return bytes(out[:length])
+
+
+def _xor(data: bytes, stream: bytes) -> bytes:
+    return bytes(a ^ b for a, b in zip(data, stream, strict=True))
+
+
+def _fallback_encrypt(data: bytes, key: bytes) -> bytes:
+    enc, mac = _subkeys(key)
+    nonce = os.urandom(16)
+    ct = _xor(data, _hmac_keystream(enc, nonce, len(data)))
+    tag = hmac.new(mac, b"F2" + nonce + ct, hashlib.sha256).digest()
+    return nonce + ct + tag
+
+
+def _fallback_decrypt(body: bytes, key: bytes) -> bytes:
+    enc, mac = _subkeys(key)
+    if len(body) < 48:
+        raise WrongPassword(tr("Damaged data or wrong master password"))
+    nonce, ct, tag = body[:16], body[16:-32], body[-32:]
+    if not hmac.compare_digest(tag, hmac.new(mac, b"F2" + nonce + ct, hashlib.sha256).digest()):
+        raise WrongPassword(tr("Damaged data or wrong master password"))
+    return _xor(ct, _hmac_keystream(enc, nonce, len(ct)))
+
+
+def _keystream_v1(key: bytes, nonce: bytes, length: int) -> bytes:
     out = bytearray()
     counter = 0
     while len(out) < length:
@@ -82,18 +125,13 @@ def _keystream(key: bytes, nonce: bytes, length: int) -> bytes:
     return bytes(out[:length])
 
 
-def _fallback_encrypt(data: bytes, key: bytes) -> bytes:
-    nonce = os.urandom(16)
-    ct = bytes(a ^ b for a, b in zip(data, _keystream(key, nonce, len(data)), strict=True))
-    tag = hmac.new(key, nonce + ct, hashlib.sha256).digest()
-    return nonce + ct + tag
-
-
-def _fallback_decrypt(body: bytes, key: bytes) -> bytes:
+def _fallback_decrypt_v1(body: bytes, key: bytes) -> bytes:
+    if len(body) < 48:
+        raise WrongPassword(tr("Damaged data or wrong master password"))
     nonce, ct, tag = body[:16], body[16:-32], body[-32:]
     if not hmac.compare_digest(tag, hmac.new(key, nonce + ct, hashlib.sha256).digest()):
         raise WrongPassword(tr("Damaged data or wrong master password"))
-    return bytes(a ^ b for a, b in zip(ct, _keystream(key, nonce, len(ct)), strict=True))
+    return _xor(ct, _keystream_v1(key, nonce, len(ct)))
 
 
 # --- DPAPI (Windows) --------------------------------------------------------

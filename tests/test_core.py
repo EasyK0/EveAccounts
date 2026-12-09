@@ -54,6 +54,33 @@ def test_vault_roundtrip_and_wrong_password():
         other.decrypt(blob)
 
 
+def test_fallback_uses_separate_keys_and_reads_old_data():
+    import hashlib
+    import hmac
+    import os
+
+    key = derive_key("haslo-glowne", new_salt())
+    v = Vault(key, use_dpapi=False)
+    blob = v.encrypt("sekret")
+    assert blob[:2] == b"F2"
+    # Any changed byte is caught by the MAC.
+    for i in (2, 20, len(blob) - 1):
+        bad = bytearray(blob)
+        bad[i] ^= 1
+        with pytest.raises(WrongPassword):
+            v.decrypt(bytes(bad))
+    with pytest.raises(WrongPassword):
+        v.decrypt(b"F2short")
+    # Data saved by older versions (F1: one key for keystream and MAC) still opens.
+    nonce, data = os.urandom(16), b"stare-haslo"
+    stream = hashlib.sha256(key + nonce + (0).to_bytes(8, "big")).digest()
+    ct = bytes(a ^ b for a, b in zip(data, stream[: len(data)], strict=True))
+    old = b"F1" + nonce + ct + hmac.new(key, nonce + ct, hashlib.sha256).digest()
+    assert v.decrypt(old) == "stare-haslo"
+    # The F2 keystream is not the F1 one, so the vault key is not used twice.
+    assert blob[18:-32] != bytes(a ^ b for a, b in zip(b"sekret", stream[:6], strict=True))
+
+
 def test_queue_summary():
     q = [
         {"skill_id": 3300, "finished_level": 5, "queue_position": 0,
