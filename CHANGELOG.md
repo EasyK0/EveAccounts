@@ -4,6 +4,8 @@ All notable changes to EveKonta. Adding a new version at the top publishes a Git
 
 ## [Unreleased]
 
+- README: new screenshots of every main tab and a short GIF, all on made-up demo data.
+
 ## [1.2.0] - 2026-12-09
 
 - Removed the `evekonta.egg-info/` build folder that was committed by mistake; `*.egg-info/` is now ignored.
