@@ -24,7 +24,14 @@ A local, encrypted desktop app for people who run many EVE Online accounts. It k
 | **Settings** | EVE application, refresh interval, parallel downloads, language (English / Polish) |
 
 ![Characters view](docs/characters.png)
-<sub>Screenshots use generated demo data.</sub>
+
+| Wealth: "where is my Sabre?" | Accounts |
+|---|---|
+| ![Wealth view](docs/wealth.png) | ![Accounts view](docs/accounts.png) |
+
+![Short walk through the tabs](docs/demo.gif)
+
+<sub>Screenshots use generated demo data (made-up accounts and characters).</sub>
 
 ## Security model
 
