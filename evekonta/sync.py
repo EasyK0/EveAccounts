@@ -209,6 +209,8 @@ class Syncer:
                               queue_paused=1 if data.queue_paused else 0,
                               training_type_id=data.training_type_id, training_level=data.training_level)
             fields = {k: v for k, v in fields.items() if v is not None or k.startswith(("queue", "training"))}
+            if data.assets == []:
+                fields["assets_value"] = 0  # sold or moved everything: compute_values() skips it
             fields["last_sync"] = utcnow_iso()
             fields["last_error"] = "; ".join(data.errors)[:300]
             fields["token_ok"] = 1

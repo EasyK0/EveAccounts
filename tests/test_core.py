@@ -9,7 +9,7 @@ from evekonta import csvio, i18n, reports, sso
 from evekonta.crypto import Vault, WrongPassword, derive_key, new_salt, verifier_for
 from evekonta.net import EsiClient, EsiError, Response
 from evekonta.storage import Db
-from evekonta.sync import Syncer, resolve_asset_roots, summarize_queue
+from evekonta.sync import CharData, Syncer, resolve_asset_roots, summarize_queue
 
 NOW = datetime(2026, 10, 11, 12, 0, tzinfo=timezone.utc)
 NOW_TS = NOW.timestamp()
@@ -374,6 +374,12 @@ def test_parse_pasted_formats(db, vault):
     rows = csvio.parse_pasted("login;email\nPochvenCrab1;sole@gmail.com\nPochvenCrab2;sole@gmail.com\n")
     assert rows[0]["login"] == "PochvenCrab1" and rows[0]["email"] == "sole@gmail.com"
     assert rows[0]["password"] == "" and len(rows) == 2
+    # a password with the separator or spaces in it stays whole and never lands in the notes
+    assert csvio.parse_pasted("pilot1:pa:ss\npilot2:abc")[0] == {"login": "pilot1", "password": "pa:ss",
+                                                                  "email": "", "notes": ""}
+    assert csvio.parse_pasted("pilot1;Secr;et1;mail@x.com;farm")[0] == {
+        "login": "pilot1", "password": "Secr;et1", "email": "mail@x.com", "notes": "farm"}
+    assert csvio.parse_pasted("pilot1 my secret pass")[0]["password"] == "my secret pass"
     added, skipped = csvio.add_parsed(db, vault, csvio.parse_pasted("a:1\nb:2\nA:3"))
     assert (added, skipped) == (2, 1)
     assert vault.decrypt(db.list_accounts("b")[0]["password_enc"]) == "2"
@@ -446,3 +452,18 @@ def test_omega_text_in_polish():
         assert reports.omega_text(3) == "Omega kończy się za 3 dni"
     finally:
         i18n.set_language("en")
+
+
+def test_asset_value_drops_to_zero_when_everything_is_gone(db, vault):
+    db.upsert_character(1, "A", None, "", None)
+    syncer = Syncer(db, vault, "id")
+    db.save_prices({34: 10.0})
+    syncer.store(1, CharData(assets=[{"item_id": 1, "type_id": 34, "quantity": 100}]))
+    syncer.compute_values()
+    assert db.query("SELECT assets_value FROM characters")[0][0] == 1000
+    syncer.store(1, CharData(assets=None))  # assets not fetched this time: value kept
+    syncer.compute_values()
+    assert db.query("SELECT assets_value FROM characters")[0][0] == 1000
+    syncer.store(1, CharData(assets=[]))  # sold everything
+    syncer.compute_values()
+    assert db.query("SELECT assets_value FROM characters")[0][0] == 0

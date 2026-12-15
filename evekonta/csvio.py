@@ -175,8 +175,9 @@ def _pick_separator(lines: list[str]) -> str | None:
 
 def parse_pasted(text: str, with_passwords: bool = True) -> list[dict]:
     """Recognizes lists like `login:password`, `login;password;mail`, `mail password`,
-    `login | password | mail | note`. The field with @ is the e-mail, the first
-    other one is the login, the next is the password, the rest goes to notes."""
+    `login | password | mail | note`. The field with @ is the e-mail and the first field
+    before it is the login. Everything between the login and the e-mail is the password
+    (it may contain the separator or spaces); fields after the e-mail go to notes."""
     lines = [ln.strip() for ln in text.splitlines()]
     lines = [ln for ln in lines if ln and not ln.startswith("#")]
     if not lines:
@@ -206,22 +207,23 @@ def parse_pasted(text: str, with_passwords: bool = True) -> list[dict]:
             if any(row.values()):
                 accounts.append(row)
             continue
-        email = ""
-        rest = []
-        for p in parts:
-            if not email and _is_email(p):
-                email = p
-            else:
-                rest.append(p)
+        at = next((i for i, p in enumerate(parts) if _is_email(p)), None)
+        email = parts[at] if at is not None else ""
+        before = parts[:at] if at is not None else parts
+        after = parts[at + 1:] if at is not None else []
+        rest = before + after
         if not with_passwords:
             login = rest[0] if rest else email
             password, notes = "", " ".join(rest[1:])
-        elif email and len(rest) == 1:
-            login, password, notes = email, rest[0], ""
+        elif not before:
+            # "mail password [note]"
+            login, password, notes = email, after[0] if after else "", " ".join(after[1:])
         else:
-            login = rest[0] if rest else email
-            password = rest[1] if len(rest) > 1 else ""
-            notes = " ".join(rest[2:])
+            # "login password... [mail [note]]": a password may hold the separator or spaces,
+            # so everything between the login and the e-mail is the password, never a note.
+            login = before[0]
+            password = (sep if sep and sep in line else " ").join(before[1:])
+            notes = " ".join(after)
         accounts.append({"login": login, "password": password, "email": email, "notes": notes})
     return accounts
 
