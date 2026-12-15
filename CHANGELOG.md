@@ -4,6 +4,10 @@ All notable changes to EveKonta. Adding a new version at the top publishes a Git
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-15
+
+- Paste accounts: a password with the separator or spaces in it (`pilot1:pa:ss`, `pilot1 my secret pass`) was cut at the first one, and the rest was saved in the notes, which are not encrypted. Everything between the login and the e-mail is now the password; only fields after the e-mail go to notes.
+- The asset value of a character that sold or moved everything kept its old number in the wealth report; it now drops to 0.
 - README: new screenshots of every main tab and a short GIF, all on made-up demo data.
 
 ## [1.2.0] - 2026-12-09
