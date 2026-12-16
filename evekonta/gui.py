@@ -14,7 +14,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from . import __version__, clip, csvio, i18n, reports, sso
-from .crypto import Vault, WrongPassword, derive_key, new_salt, verifier_for
+from .crypto import OLD_PBKDF2_ITERATIONS, PBKDF2_ITERATIONS, Vault, WrongPassword, derive_key, new_salt, verifier_for
 from .i18n import tr
 from .storage import Db, default_data_dir
 from .sync import Syncer
@@ -107,6 +107,11 @@ def labeled_entry(parent, row, label, show=None, width=40):
     return var, entry
 
 
+def _in_cloud_folder(path: Path) -> bool:
+    """True inside a OneDrive folder ("OneDrive", "OneDrive - Company"), which goes to the cloud."""
+    return any(part.lower().startswith("onedrive") for part in path.parts)
+
+
 # --- master password -----------------------------------------------------------
 
 
@@ -137,18 +142,37 @@ def ask_master_password(root: tk.Tk, db: Db) -> Vault | None:
             key = derive_key(first, salt)
             db.set_setting("master_salt", salt.hex())
             db.set_setting("master_verifier", verifier_for(key))
-            return Vault(key)
+            db.set_setting("master_iterations", str(PBKDF2_ITERATIONS))
+            db.vault = Vault(key)
+            return db.vault
     salt = bytes.fromhex(salt_hex)
     verifier = db.get_setting("master_verifier")
+    iterations = int(db.get_setting("master_iterations") or OLD_PBKDF2_ITERATIONS)
     for _ in range(5):
         pw = simpledialog.askstring("EveKonta", tr("Master password:"), show="*", parent=root)
         if pw is None:
             return None
         try:
-            return Vault.unlock(pw, salt, verifier)
+            db.vault = Vault.unlock(pw, salt, verifier, iterations)
         except WrongPassword:
             messagebox.showerror("EveKonta", tr("Wrong master password."), parent=root)
+            continue
+        if iterations < PBKDF2_ITERATIONS:
+            try:
+                set_master_password(db, pw)
+            except Exception:  # noqa: BLE001 - the old key keeps working; tried again next start
+                pass
+        db.seal_accounts()
+        return db.vault
     return None
+
+
+def set_master_password(db: Db, password: str) -> None:
+    """Encrypts the whole vault again under a new key from password (all or nothing)."""
+    salt = new_salt()
+    key = derive_key(password, salt)
+    db.rekey(Vault(key), {"master_salt": salt.hex(), "master_verifier": verifier_for(key),
+                          "master_iterations": str(PBKDF2_ITERATIONS)})
 
 
 # --- account edit dialog ------------------------------------------------------
@@ -910,6 +934,10 @@ class App(tk.Tk):
             return
         path = filedialog.asksaveasfilename(parent=self, defaultextension=".csv", initialfile=tr("eve-accounts.csv"),
                                             filetypes=[("CSV", "*.csv")])
+        if path and with_pw and _in_cloud_folder(Path(path)) and not messagebox.askyesno(
+                tr("Export CSV"), tr("This folder is synced to OneDrive, so the plain-text passwords would also "
+                                     "go to the cloud.\n\nSave here anyway?"), icon="warning", parent=self):
+            return
         if path:
             count = csvio.export_accounts(self.db, self.vault, Path(path), bool(with_pw))
             self.set_status(tr("Saved {n} accounts to {path}", n=count, path=path))
@@ -1090,7 +1118,8 @@ class App(tk.Tk):
             return
         try:
             Vault.unlock(old, bytes.fromhex(self.db.get_setting("master_salt")),
-                         self.db.get_setting("master_verifier"))
+                         self.db.get_setting("master_verifier"),
+                         int(self.db.get_setting("master_iterations") or OLD_PBKDF2_ITERATIONS))
         except WrongPassword:
             messagebox.showerror(tr("Master password"), tr("Wrong password."), parent=self)
             return
@@ -1101,29 +1130,13 @@ class App(tk.Tk):
         if simpledialog.askstring(tr("Master password"), tr("Repeat the new password:"), show="*", parent=self) != new:
             messagebox.showwarning(tr("Master password"), tr("The passwords do not match."), parent=self)
             return
-        salt = new_salt()
-        key = derive_key(new, salt)
-        new_vault = Vault(key)
-        old_vault = self.vault
-        db = self.db
-        with db.lock:
-            c = db.conn
-            for row in c.execute("SELECT id, password_enc, email_password_enc FROM accounts").fetchall():
-                c.execute("UPDATE accounts SET password_enc=?, email_password_enc=? WHERE id=?",
-                          (new_vault.encrypt(old_vault.decrypt(row[1])),
-                           new_vault.encrypt(old_vault.decrypt(row[2])), row[0]))
-            for row in c.execute("SELECT character_id, refresh_enc FROM characters").fetchall():
-                c.execute("UPDATE characters SET refresh_enc=? WHERE character_id=?",
-                          (new_vault.encrypt(old_vault.decrypt(row[1])), row[0]))
-            secret_hex = db.get_setting("client_secret_enc")
-            if secret_hex:
-                secret = old_vault.decrypt(bytes.fromhex(secret_hex))
-                c.execute("UPDATE settings SET value=? WHERE key='client_secret_enc'",
-                          (new_vault.encrypt(secret).hex(),))
-            c.execute("UPDATE settings SET value=? WHERE key='master_salt'", (salt.hex(),))
-            c.execute("UPDATE settings SET value=? WHERE key='master_verifier'", (verifier_for(key),))
-            c.commit()
-        self.vault = new_vault
+        try:
+            set_master_password(self.db, new)
+        except Exception as exc:  # noqa: BLE001 - nothing was changed, the old password still works
+            messagebox.showerror(tr("Master password"),
+                                 tr("The password was not changed: {error}", error=exc), parent=self)
+            return
+        self.vault = self.db.vault
         self.syncer = self._make_syncer()
         messagebox.showinfo(tr("Master password"), tr("Master password changed."), parent=self)
 

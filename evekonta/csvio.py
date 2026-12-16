@@ -32,6 +32,19 @@ EXPORT_HEADERS = {
 }
 
 
+# Excel runs a cell that starts with one of these as a formula ("CSV injection"), so the
+# export puts ' in front (Excel shows the text as it is) and the import takes it off again.
+_FORMULA_START = "=+-@\t\r'"  # ' too, so a value that really starts with ' comes back whole
+
+
+def _guard(cell: str) -> str:
+    return "'" + cell if cell[:1] and cell[0] in _FORMULA_START else cell
+
+
+def _unguard(cell: str) -> str:
+    return cell[1:] if len(cell) > 1 and cell[0] == "'" and cell[1] in _FORMULA_START else cell
+
+
 class _Semicolon(csv.excel):
     delimiter = ";"
 
@@ -85,12 +98,12 @@ def import_accounts_report(db: Db, vault: Vault, path: Path) -> ImportReport:
     mapping = _map_header(header)
     if "login" not in mapping and "email" not in mapping:
         raise ValueError(tr("The file needs a header row with a 'login' or 'email' column"))
-    in_db = {r["login"].lower() for r in db.query("SELECT login FROM accounts") if r["login"]}
+    in_db = db.account_logins()
     seen_at: dict[str, int] = {}  # login -> line where this file added it
 
     def get(row, name):
         i = mapping.get(name)
-        return row[i].strip() if i is not None and i < len(row) else ""
+        return _unguard(row[i].strip()) if i is not None and i < len(row) else ""
 
     while True:
         start = reader.line_num + 1  # a quoted cell can span lines; report where the row starts
@@ -148,7 +161,7 @@ def export_accounts(db: Db, vault: Vault, path: Path, include_passwords: bool) -
             if include_passwords:
                 line[2:2] = [vault.decrypt(r["password_enc"])]
                 line.insert(4, vault.decrypt(r["email_password_enc"]))
-            writer.writerow(line)
+            writer.writerow([_guard(str(cell or "")) for cell in line])
     return len(rows)
 
 
@@ -229,7 +242,7 @@ def parse_pasted(text: str, with_passwords: bool = True) -> list[dict]:
 
 
 def add_parsed(db: Db, vault: Vault, accounts: list[dict]) -> tuple[int, int]:
-    existing = {r["login"].lower() for r in db.query("SELECT login FROM accounts") if r["login"]}
+    existing = db.account_logins()
     added = skipped = 0
     for acc in accounts:
         login = acc["login"]

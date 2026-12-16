@@ -205,7 +205,7 @@ def find_items(db: Db, text: str, limit: int = 500) -> list[dict]:
     if not text:
         return []
     rows = db.query(
-        """SELECT n.name AS item, c.name AS character, COALESCE(acc.name, acc.login, '') AS account,
+        """SELECT n.name AS item, c.name AS character, acc.name AS account_name, acc.login AS account_login,
                   a.root_location_id, a.root_location_type, SUM(a.quantity) AS qty,
                   COALESCE(p.price, 0) AS price, MAX(a.is_bpc) AS bpc
            FROM assets a
@@ -225,7 +225,7 @@ def find_items(db: Db, text: str, limit: int = 500) -> list[dict]:
         out.append({
             "item": r["item"] + (tr(" (BP copy)") if r["bpc"] else ""),
             "character": r["character"],
-            "account": r["account"],
+            "account": r["account_name"] or (db.unseal(r["account_login"]) if r["account_login"] else ""),
             "location": location_name(db, r["root_location_id"], r["root_location_type"]),
             "qty": r["qty"],
             "value": value,

@@ -101,6 +101,11 @@ def utcnow_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+# Account fields kept encrypted in the database, written as "enc:" + hex.
+SEALED_FIELDS = ("login", "email", "notes")
+SEALED_PREFIX = "enc:"
+
+
 class Db:
     def __init__(self, path: Path | str):
         if str(path) != ":memory:":
@@ -114,6 +119,9 @@ class Db:
             self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
         self.conn.commit()
+        # Set after the master password is entered; login, e-mail and notes are then
+        # encrypted with it. Without it (tests, first start) they stay plain text.
+        self.vault = None
 
     def close(self):
         with self.lock:
@@ -141,12 +149,39 @@ class Db:
 
     # --- accounts ---------------------------------------------------------------
 
+    def seal(self, text: str) -> str:
+        if self.vault is None or not text:
+            return text
+        return SEALED_PREFIX + self.vault.encrypt(text).hex()
+
+    def unseal(self, value: str | None) -> str:
+        if not value or not value.startswith(SEALED_PREFIX):
+            return value or ""
+        return self.vault.decrypt(bytes.fromhex(value[len(SEALED_PREFIX):]))
+
+    def _open_account(self, row) -> dict:
+        acc = dict(row)
+        for key in SEALED_FIELDS:
+            acc[key] = self.unseal(acc[key])
+        return acc
+
+    def seal_accounts(self) -> None:
+        """Encrypts login, e-mail and notes still saved as plain text (older versions)."""
+        with self.lock:
+            for row in self.conn.execute("SELECT id, login, email, notes FROM accounts").fetchall():
+                plain = [k for k in SEALED_FIELDS if row[k] and not row[k].startswith(SEALED_PREFIX)]
+                if plain:
+                    self.conn.execute("UPDATE accounts SET " + ", ".join(f"{k}=?" for k in plain) + " WHERE id=?",
+                                      [self.seal(row[k]) for k in plain] + [row["id"]])
+            self.conn.commit()
+
     def add_account(self, *, name="", login="", email="", password_enc=None, email_password_enc=None,
                     omega_until="", notes="") -> int:
         cur = self.execute(
             "INSERT INTO accounts(name, login, email, password_enc, email_password_enc, omega_until, notes,"
             " created_at) VALUES(?,?,?,?,?,?,?,?)",
-            (name, login, email, password_enc, email_password_enc, omega_until, notes, utcnow_iso()),
+            (name, self.seal(login), self.seal(email), password_enc, email_password_enc, omega_until,
+             self.seal(notes), utcnow_iso()),
         )
         return int(cur.lastrowid)
 
@@ -156,31 +191,32 @@ class Db:
         if not keys:
             return
         sql = "UPDATE accounts SET " + ", ".join(f"{k}=?" for k in keys) + " WHERE id=?"
-        self.execute(sql, [fields[k] for k in keys] + [account_id])
+        self.execute(sql, [self.seal(fields[k]) if k in SEALED_FIELDS else fields[k] for k in keys] + [account_id])
 
     def delete_account(self, account_id: int) -> None:
         self.execute("DELETE FROM accounts WHERE id=?", (account_id,))
 
     def get_account(self, account_id: int):
         rows = self.query("SELECT * FROM accounts WHERE id=?", (account_id,))
-        return rows[0] if rows else None
+        return self._open_account(rows[0]) if rows else None
 
-    def list_accounts(self, search: str = "") -> list[sqlite3.Row]:
-        sql = """
+    def list_accounts(self, search: str = "") -> list[dict]:
+        rows = [self._open_account(r) for r in self.query("""
             SELECT a.*, COALESCE(group_concat(c.name, ', '), '') AS characters,
                    COUNT(c.character_id) AS char_count
             FROM accounts a LEFT JOIN characters c ON c.account_id = a.id
             GROUP BY a.id
-        """
-        sql = f"SELECT * FROM ({sql})"
-        params: list = []
+        """)]
         if search:
-            like = f"%{search.lower()}%"
-            sql += " WHERE lower(name) LIKE ? OR lower(login) LIKE ? " \
-                   "OR lower(email) LIKE ? OR lower(characters) LIKE ? OR lower(notes) LIKE ?"
-            params = [like] * 5
-        sql += " ORDER BY lower(name), lower(login)"
-        return self.query(sql, params)
+            # searched here, after decrypting: the database only holds encrypted text
+            needle = search.lower()
+            rows = [r for r in rows
+                    if any(needle in (r[k] or "").lower() for k in ("name", "login", "email", "characters", "notes"))]
+        rows.sort(key=lambda r: ((r["name"] or "").lower(), r["login"].lower()))
+        return rows
+
+    def account_logins(self) -> set[str]:
+        return {r["login"].lower() for r in self.list_accounts() if r["login"]}
 
     # --- characters ------------------------------------------------------------
 
@@ -211,12 +247,51 @@ class Db:
         self.execute("UPDATE characters SET token_ok=?, last_error=? WHERE character_id=?",
                      (1 if ok else 0, error[:300], character_id))
 
-    def list_characters(self) -> list[sqlite3.Row]:
-        return self.query(
+    def list_characters(self) -> list[dict]:
+        rows = []
+        for r in self.query(
             """SELECT c.*, a.name AS account_name, a.login AS account_login, a.omega_until AS omega_until
-               FROM characters c LEFT JOIN accounts a ON a.id = c.account_id
-               ORDER BY lower(COALESCE(a.name, a.login, '')), lower(c.name)"""
-        )
+               FROM characters c LEFT JOIN accounts a ON a.id = c.account_id"""
+        ):
+            row = dict(r)
+            row["account_login"] = self.unseal(row["account_login"]) if row["account_login"] else None
+            rows.append(row)
+        rows.sort(key=lambda r: ((r["account_name"] or r["account_login"] or "").lower(), r["name"].lower()))
+        return rows
+
+    def rekey(self, new_vault, settings: dict[str, str]) -> None:
+        """Encrypts everything again with new_vault and saves settings (salt, verifier, ...)
+        in one transaction: if anything fails, nothing is changed."""
+        old = self.vault
+        with self.lock:
+            c = self.conn
+            # read and decrypt everything first, so a failure leaves the database as it was
+            accounts = [(r["id"], old.decrypt(r["password_enc"]), old.decrypt(r["email_password_enc"]),
+                         *(self.unseal(r[k]) for k in SEALED_FIELDS))
+                        for r in c.execute("SELECT * FROM accounts").fetchall()]
+            tokens = [(r[0], old.decrypt(r[1])) for r in
+                      c.execute("SELECT character_id, refresh_enc FROM characters").fetchall()]
+            secret_hex = self.get_setting("client_secret_enc")
+            secret = old.decrypt(bytes.fromhex(secret_hex)) if secret_hex else ""
+            self.vault = new_vault
+            try:
+                for acc_id, pw, email_pw, *sealed in accounts:
+                    c.execute("UPDATE accounts SET password_enc=?, email_password_enc=?, login=?, email=?, notes=?"
+                              " WHERE id=?", (new_vault.encrypt(pw), new_vault.encrypt(email_pw),
+                                              *(self.seal(v) for v in sealed), acc_id))
+                for char_id, token in tokens:
+                    c.execute("UPDATE characters SET refresh_enc=? WHERE character_id=?",
+                              (new_vault.encrypt(token), char_id))
+                if secret_hex:
+                    settings = {**settings, "client_secret_enc": new_vault.encrypt(secret).hex()}
+                for key, value in settings.items():
+                    c.execute("INSERT INTO settings(key, value) VALUES(?, ?) "
+                              "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+                c.commit()
+            except BaseException:
+                c.rollback()
+                self.vault = old
+                raise
 
     # --- names and prices --------------------------------------------------------
 

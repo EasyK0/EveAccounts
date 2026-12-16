@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import pytest
 
 from evekonta import csvio, i18n, reports, sso
-from evekonta.crypto import Vault, WrongPassword, derive_key, new_salt, verifier_for
+from evekonta.crypto import OLD_PBKDF2_ITERATIONS, Vault, WrongPassword, derive_key, new_salt, verifier_for
 from evekonta.net import EsiClient, EsiError, Response
 from evekonta.storage import Db
 from evekonta.sync import CharData, Syncer, resolve_asset_roots, summarize_queue
@@ -270,6 +270,7 @@ def test_esi_retries_then_raises():
 
 
 def test_account_search_and_csv(db, vault, tmp_path):
+    db.vault = vault
     src = tmp_path / "konta.csv"
     src.write_text("nazwa;login;hasło;email;haslo_email;omega;notatki\n"
                    "Main;dawid_main;Pw1;main@x.pl;mailpw;2026-10-12;\n"
@@ -467,3 +468,75 @@ def test_asset_value_drops_to_zero_when_everything_is_gone(db, vault):
     syncer.store(1, CharData(assets=[]))  # sold everything
     syncer.compute_values()
     assert db.query("SELECT assets_value FROM characters")[0][0] == 0
+
+
+def test_login_email_and_notes_are_encrypted_and_still_searchable(db, vault):
+    plain_id = db.add_account(name="Old", login="old_login", email="old@x.pl", notes="from 1.2")
+    db.vault = vault
+    db.seal_accounts()  # an older database: plain text gets encrypted at unlock
+    db.add_account(name="Main", login="dawid_main", email="main@x.pl", notes="farm alt")
+    raw = " ".join(str(v) for r in db.query("SELECT login, email, notes FROM accounts") for v in tuple(r))
+    for secret in ("old_login", "old@x.pl", "from 1.2", "dawid_main", "main@x.pl", "farm alt"):
+        assert secret not in raw
+    assert db.get_account(plain_id)["login"] == "old_login"
+    assert [a["login"] for a in db.list_accounts("FARM")] == ["dawid_main"]
+    assert [a["login"] for a in db.list_accounts()] == ["dawid_main", "old_login"]
+    db.update_account(plain_id, notes="changed")
+    assert db.list_accounts("changed")[0]["email"] == "old@x.pl"
+    assert db.account_logins() == {"old_login", "dawid_main"}
+    db.execute("INSERT INTO characters(character_id, name, account_id) VALUES(5, 'Pilot', ?)", (plain_id,))
+    assert db.list_characters()[0]["account_login"] == "old_login"
+
+
+def test_master_password_change_is_all_or_nothing(db, vault):
+    db.vault = vault
+    acc = db.add_account(login="main", password_enc=vault.encrypt("Pw1"))
+    db.add_account(login="alt", password_enc=vault.encrypt("Pw2"))
+    db.set_setting("client_secret_enc", vault.encrypt("app-secret").hex())
+    db.set_setting("master_salt", "aa")
+    before = [tuple(r) for r in db.query("SELECT * FROM accounts")]
+
+    class Broken(Vault):
+        calls = 0
+
+        def encrypt(self, text):
+            Broken.calls += 1
+            if Broken.calls > 3:
+                raise OSError("disk full")
+            return super().encrypt(text)
+
+    with pytest.raises(OSError):
+        db.rekey(Broken(derive_key("new", new_salt(), 1000), use_dpapi=False), {"master_salt": "bb"})
+    assert [tuple(r) for r in db.query("SELECT * FROM accounts")] == before
+    assert db.get_setting("master_salt") == "aa" and db.vault is vault
+
+    new = Vault(derive_key("new", new_salt(), 1000), use_dpapi=False)
+    db.rekey(new, {"master_salt": "bb"})
+    assert db.get_setting("master_salt") == "bb" and db.vault is new
+    assert new.decrypt(db.get_account(acc)["password_enc"]) == "Pw1"
+    assert db.get_account(acc)["login"] == "main"
+    assert new.decrypt(bytes.fromhex(db.get_setting("client_secret_enc"))) == "app-secret"
+
+
+def test_old_vaults_unlock_with_their_iteration_count():
+    salt = new_salt()
+    old_key = derive_key("haslo-glowne", salt, OLD_PBKDF2_ITERATIONS)
+    assert old_key != derive_key("haslo-glowne", salt)
+    Vault.unlock("haslo-glowne", salt, verifier_for(old_key), OLD_PBKDF2_ITERATIONS)
+    with pytest.raises(WrongPassword):
+        Vault.unlock("haslo-glowne", salt, verifier_for(old_key))
+
+
+def test_csv_export_guards_formulas_and_import_restores_them(db, vault, tmp_path):
+    db.add_account(name="=HYPERLINK(\"x\")", login="+alt", email="@mail", notes="'quoted",
+                   password_enc=vault.encrypt("-pw"))
+    out = tmp_path / "out.csv"
+    csvio.export_accounts(db, vault, out, include_passwords=True)
+    line = out.read_text(encoding="utf-8-sig").splitlines()[1]
+    assert line.startswith('"\'=HYPERLINK') and ";'+alt;'-pw;'@mail;" in line
+    db2 = Db(":memory:")
+    assert csvio.import_accounts(db2, vault, out) == (1, 0)
+    acc = db2.list_accounts()[0]
+    assert (acc["name"], acc["login"], acc["email"], acc["notes"]) == ("=HYPERLINK(\"x\")", "+alt", "@mail", "'quoted")
+    assert vault.decrypt(acc["password_enc"]) == "-pw"
+    db2.close()
