@@ -35,16 +35,18 @@ A local, encrypted desktop app for people who run many EVE Online accounts. It k
 
 ## Security model
 
-Account passwords and character refresh tokens are the sensitive data here, so they're handled carefully:
+Account passwords, logins, e-mails, notes and character refresh tokens are the sensitive data here, so they're handled carefully:
 
-- **Two keys are needed to decrypt.** Secrets are encrypted with Windows **DPAPI**, using a key derived from your **master password** (PBKDF2-HMAC-SHA256, 300,000 iterations, random salt) as extra entropy. Reading them takes both your Windows login *and* the master password. A copied database file is useless on another PC or account.
+- **Two keys are needed to decrypt.** Secrets are encrypted with Windows **DPAPI**, using a key derived from your **master password** (PBKDF2-HMAC-SHA256, 600,000 iterations, random salt) as extra entropy. Reading them takes both your Windows login *and* the master password. A copied database file is useless on another PC or account.
+- **Logins, e-mails and notes are encrypted too.** Search still works: it runs on the decrypted list in memory.
+- **Changing the master password is all or nothing.** Everything is encrypted again in one transaction; if any step fails, nothing changes.
 - **No password is stored.** Only a salted verifier, compared in constant time.
 - **The clipboard is cleaned up.** Copied passwords are kept out of the Windows clipboard history (Win+V) and cloud clipboard sync, and cleared after 30 seconds.
 - **SSO follows best practice.** OAuth 2.0 Authorization Code with **PKCE** and a random `state`. The one-shot callback server binds to `127.0.0.1` only. You can use the app without a client secret.
 - **Least privilege.** It only requests read scopes, plus `esi-planets.manage_planets.v1`, which ESI requires to *read* colony details.
 - **The repo stays clean.** A CI job fails if a database, CSV export or account list is ever committed.
 
-> The master password cannot be recovered. Back up your accounts with **Export CSV** and keep the file somewhere safe, such as a password manager or an encrypted drive. Exported CSVs with passwords are plain text.
+> The master password cannot be recovered. Back up your accounts with **Export CSV** and keep the file somewhere safe, such as a password manager or an encrypted drive. Exported CSVs with passwords are plain text, and the app warns before saving one into a OneDrive folder. Cells that Excel would run as a formula (starting with `=`, `+`, `-`, `@`) get a `'` in front; importing the file takes it off again.
 
 ## Getting started
 

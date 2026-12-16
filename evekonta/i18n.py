@@ -60,6 +60,10 @@ PL: dict[str, str] = {
     "Wrong master password.": "Złe hasło główne.",
     "Wrong password.": "Złe hasło.",
     "Master password changed.": "Hasło główne zmienione.",
+    "The password was not changed: {error}": "Hasło nie zostało zmienione: {error}",
+    "This folder is synced to OneDrive, so the plain-text passwords would also go to the cloud.\n\nSave here anyway?":
+        "Ten folder synchronizuje się z OneDrive, więc hasła zwykłym tekstem trafią też do chmury.\n\n"
+        "Zapisać tutaj mimo to?",
     "Wait until the fetch finishes.": "Poczekaj, aż skończy się pobieranie.",
     # --- account dialog
     "New account": "Nowe konto",

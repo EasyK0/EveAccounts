@@ -4,6 +4,13 @@ All notable changes to EveKonta. Adding a new version at the top publishes a Git
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-16
+
+- Security: logins, e-mails and notes are now encrypted in the database like the passwords. An older database is encrypted on the first unlock. Search works as before (it runs on the decrypted list).
+- Security: the master key now uses 600,000 PBKDF2 iterations (was 300,000), and the count is saved in the vault. Vaults from older versions open with their old count and are moved to the new one at unlock. Unlocking takes about 0.3 s longer.
+- Changing the master password is all or nothing: everything is decrypted first and written again in one transaction. Before, an error halfway (for example damaged data) could leave part of the vault under the old password.
+- Export CSV: cells starting with `=`, `+`, `-` or `@` get a `'` in front, so Excel never runs them as formulas; Import CSV takes it off again. Saving a CSV with passwords into a OneDrive folder asks first.
+
 ## [1.2.1] - 2026-12-15
 
 - Paste accounts: a password with the separator or spaces in it (`pilot1:pa:ss`, `pilot1 my secret pass`) was cut at the first one, and the rest was saved in the notes, which are not encrypted. Everything between the login and the e-mail is now the password; only fields after the e-mail go to notes.

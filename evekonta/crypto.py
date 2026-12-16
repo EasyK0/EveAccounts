@@ -17,7 +17,10 @@ import sys
 
 from .i18n import tr
 
-PBKDF2_ITERATIONS = 300_000
+# OWASP 2023 figure for PBKDF2-HMAC-SHA256. Vaults made before 1.3.0 used 300 000 and
+# have no "master_iterations" setting; they are moved to the new figure at unlock.
+PBKDF2_ITERATIONS = 600_000
+OLD_PBKDF2_ITERATIONS = 300_000
 
 
 class WrongPassword(Exception):
@@ -28,8 +31,8 @@ def new_salt() -> bytes:
     return os.urandom(16)
 
 
-def derive_key(password: str, salt: bytes) -> bytes:
-    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS)
+def derive_key(password: str, salt: bytes, iterations: int = PBKDF2_ITERATIONS) -> bytes:
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
 
 
 def verifier_for(key: bytes) -> str:
@@ -44,8 +47,8 @@ class Vault:
         self._dpapi = (sys.platform == "win32") if use_dpapi is None else use_dpapi
 
     @classmethod
-    def unlock(cls, password: str, salt: bytes, verifier: str) -> Vault:
-        key = derive_key(password, salt)
+    def unlock(cls, password: str, salt: bytes, verifier: str, iterations: int = PBKDF2_ITERATIONS) -> Vault:
+        key = derive_key(password, salt, iterations)
         if not hmac.compare_digest(verifier_for(key), verifier):
             raise WrongPassword(tr("Wrong master password"))
         return cls(key)
