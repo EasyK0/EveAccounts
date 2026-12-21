@@ -106,6 +106,21 @@ SEALED_FIELDS = ("login", "email", "notes")
 SEALED_PREFIX = "enc:"
 
 
+def lock_data_dir(folder: Path):
+    """An open lock file, or None when another EveKonta window already uses this folder.
+    Closing it (or the end of the program) frees the folder."""
+    folder.mkdir(parents=True, exist_ok=True)
+    lock = open(folder / "evekonta.lock", "w")
+    if sys.platform == "win32":
+        import msvcrt
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            lock.close()
+            return None
+    return lock
+
+
 class Db:
     def __init__(self, path: Path | str):
         if str(path) != ":memory:":

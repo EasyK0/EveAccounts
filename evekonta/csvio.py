@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .crypto import Vault
 from .i18n import get_language, tr
+from .reports import parse_omega
 from .storage import Db
 
 COLUMNS = {
@@ -45,10 +46,6 @@ def _unguard(cell: str) -> str:
     return cell[1:] if len(cell) > 1 and cell[0] == "'" and cell[1] in _FORMULA_START else cell
 
 
-class _Semicolon(csv.excel):
-    delimiter = ";"
-
-
 def _read_text(path: Path) -> str:
     raw = path.read_bytes()
     for enc in ("utf-8-sig", "cp1250"):
@@ -80,17 +77,17 @@ class SkippedRow:
 class ImportReport:
     added: int = 0
     skipped: list[SkippedRow] = dc_field(default_factory=list)
+    warnings: list[SkippedRow] = dc_field(default_factory=list)  # imported, but something in the row is off
 
 
 def import_accounts_report(db: Db, vault: Vault, path: Path) -> ImportReport:
     """Imports accounts and says which rows were skipped and why: login already in the
     database, login repeated in the file, or a row with neither login nor e-mail."""
     text = _read_text(Path(path))
-    try:
-        dialect = csv.Sniffer().sniff(text[:4096], delimiters=";,\t")
-    except csv.Error:
-        dialect = _Semicolon
-    reader = csv.reader(io.StringIO(text), dialect)
+    # Only the separator is guessed, from the header; a guess from the rows can take a
+    # password's own characters for separators or quotes and cut it.
+    header_line = text.lstrip().partition("\n")[0]
+    reader = csv.reader(io.StringIO(text), delimiter=max(";,\t", key=header_line.count))
     report = ImportReport()
     header = next(reader, None)
     if header is None:
@@ -128,11 +125,15 @@ def import_accounts_report(db: Db, vault: Vault, path: Path) -> ImportReport:
             report.skipped.append(SkippedRow(start, tr("login {login} repeats line {line}", login=login,
                                                        line=seen_at[key])))
             continue
+        omega = get(row, "omega_until")
+        if omega and parse_omega(omega) is None:
+            report.warnings.append(SkippedRow(start, tr("Omega date {date} is not YYYY-MM-DD, so it gives no alerts",
+                                                        date=omega)))
         db.add_account(
             name=get(row, "name"), login=login, email=email,
             password_enc=vault.encrypt(get(row, "password")),
             email_password_enc=vault.encrypt(get(row, "email_password")),
-            omega_until=get(row, "omega_until"), notes=get(row, "notes"),
+            omega_until=omega, notes=get(row, "notes"),
         )
         if key:
             seen_at[key] = start

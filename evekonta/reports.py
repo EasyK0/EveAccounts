@@ -30,6 +30,10 @@ class Alert:
     omega_days: int | None = None  # set on Omega alerts: whole days until the Omega date (negative = expired)
 
     @property
+    def when_sort(self) -> float:
+        return self.when.timestamp() if self.when else float("inf")
+
+    @property
     def severity_label(self) -> str:
         return tr(("URGENT", "SOON", "INFO")[self.severity])
 
@@ -275,6 +279,6 @@ def character_rows(db: Db, now: datetime | None = None) -> list[dict]:
             "status": "OK" if c["token_ok"] and not c["last_error"] else (
                 tr("LOG IN AGAIN") if not c["token_ok"] else tr("error: ") + c["last_error"][:80]),
             "_sort": {"wallet": c["wallet"] or 0, "assets": c["assets_value"] or 0, "sp": c["total_sp"] or 0,
-                      "queue": c["queue_end"] or ("" if c["queue_len"] == 0 else "~")},
+                      "queue": c["queue_end"] or ("" if c["queue_len"] == 0 else "~"), "pi": first_exp or "~"},
         })
     return rows
