@@ -197,6 +197,14 @@ class Syncer:
         return data
 
     def store(self, cid: int, data: CharData) -> None:
+        with self.db.lock:
+            try:
+                self._store(cid, data)
+            except Exception:
+                self.db.conn.rollback()  # a half-saved character must not go out with the next commit
+                raise
+
+    def _store(self, cid: int, data: CharData) -> None:
         db = self.db
         with db.lock:
             c = db.conn
@@ -231,12 +239,14 @@ class Syncer:
                      for p in data.planets],
                 )
             if data.assets is not None:
+                # assets that move while the pages are read can come twice
+                assets = {a["item_id"]: a for a in data.assets}.values()
                 c.execute("DELETE FROM assets WHERE character_id=?", (cid,))
                 c.executemany(
                     "INSERT INTO assets VALUES(?,?,?,?,?,?,?,?,?)",
                     [(cid, a["item_id"], a["type_id"], a.get("quantity", 1), a.get("location_flag"),
                       a.get("root_location_id"), a.get("root_location_type"), 1 if a.get("is_singleton") else 0,
-                      1 if a.get("is_blueprint_copy") else 0) for a in data.assets],
+                      1 if a.get("is_blueprint_copy") else 0) for a in assets],
                 )
             c.commit()
 
@@ -267,7 +277,7 @@ class Syncer:
             for row in chars:
                 if cancel and cancel.is_set():
                     break
-                futures[pool.submit(self._sync_guarded, row["character_id"], cancel)] = row["name"]
+                futures[pool.submit(self.sync_guarded, row["character_id"], cancel)] = row["name"]
             for fut in as_completed(futures):
                 done += 1
                 name = futures[fut]
@@ -290,13 +300,15 @@ class Syncer:
             self.compute_values()
         return errors
 
-    def _sync_guarded(self, cid: int, cancel: threading.Event | None) -> str | None:
+    def sync_guarded(self, cid: int, cancel: threading.Event | None) -> str | None:
         if cancel and cancel.is_set():
             return None
         try:
             return self.sync_character(cid)
         except Exception as exc:  # noqa: BLE001 - one character must not stop the rest
-            return tr("unexpected error: {name}", name=type(exc).__name__)
+            error = tr("unexpected error: {name}", name=type(exc).__name__)
+            self.db.execute("UPDATE characters SET last_error=? WHERE character_id=?", (error, cid))
+            return error
 
     # --- shared data ----------------------------------------------------------
 
@@ -336,6 +348,11 @@ class Syncer:
                 found = self._names_bisect(chunk)
             self.db.save_names({int(r["id"]): (r["name"], r.get("category", "")) for r in found})
 
+        if not self.db.get_setting("structures_asked_again"):
+            # 1.3.0 and older also marked these when the server only had a bad moment
+            for text in ("Structure % (no access)", "Struktura % (brak dostępu)"):
+                self.db.execute("DELETE FROM names WHERE category='structure' AND name LIKE ?", (text,))
+            self.db.set_setting("structures_asked_again", "1")
         structures = q("""SELECT root_location_id AS sid, MIN(character_id) AS cid FROM assets
                           WHERE root_location_type='structure' GROUP BY root_location_id""")
         known = self.db.known_name_ids()
@@ -347,7 +364,9 @@ class Syncer:
             try:
                 info = self.esi.get(f"/universe/structures/{sid}", token=self.access_token(row["cid"])) or {}
                 name = info.get("name") or name
-            except (EsiError, sso.SsoError):
+            except (EsiError, sso.SsoError) as exc:
+                if getattr(exc, "status", None) not in (403, 404):
+                    continue  # the server or the login failed: ask again next time
                 name = tr("Structure {id} (no access)", id=sid)
             self.db.save_names({sid: (name, "structure")})
 

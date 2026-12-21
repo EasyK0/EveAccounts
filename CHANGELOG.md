@@ -4,6 +4,16 @@ All notable changes to EveKonta. Adding a new version at the top publishes a Git
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-22
+
+- **Import CSV cut some passwords** that contain a quote together with the separator (`a"b;c` became `a"b`), and could swallow the next row. If you imported a CSV before, check passwords with `"` in them. An Omega date the app cannot read (like `31/12/2026`) is now reported after the import.
+- A character whose assets changed during a fetch could be saved only in part and still show "OK". Now it is saved whole or not at all, and the error shows in the Status column.
+- Only one EveKonta window opens at a time: after a master password change in one window, another one could save data with the old password.
+- A database copied from another PC or Windows account gives a clear message instead of closing at the start; the same for a CSV export that cannot be saved (for example the file is open in Excel).
+- Structure names: "(no access)" stays only when access is really refused, not after a server error. Names already marked that way are asked for once more.
+- The "When" column in Alerts and the PI column sort by time, not by text.
+- Paste accounts: the help text says that without an e-mail everything after the login is the password.
+
 ## [1.3.0] - 2026-12-16
 
 - Security: logins, e-mails and notes are now encrypted in the database like the passwords. An older database is encrypted on the first unlock. Search works as before (it runs on the decrypted list).

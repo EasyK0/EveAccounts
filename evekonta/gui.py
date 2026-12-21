@@ -16,7 +16,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from . import __version__, clip, csvio, i18n, reports, sso
 from .crypto import OLD_PBKDF2_ITERATIONS, PBKDF2_ITERATIONS, Vault, WrongPassword, derive_key, new_salt, verifier_for
 from .i18n import tr
-from .storage import Db, default_data_dir
+from .storage import Db, default_data_dir, lock_data_dir
 from .sync import Syncer
 
 CLIPBOARD_CLEAR_SECONDS = 30
@@ -157,6 +157,13 @@ def ask_master_password(root: tk.Tk, db: Db) -> Vault | None:
         except WrongPassword:
             messagebox.showerror("EveKonta", tr("Wrong master password."), parent=root)
             continue
+        try:
+            db.list_accounts()  # before anything is written with this key
+        except WrongPassword as exc:
+            messagebox.showerror("EveKonta", tr(
+                "{error}\n\nThe database can be opened only on the Windows account where it was made. "
+                "To start with an empty one, move this file away:\n{path}", error=exc, path=db.path), parent=root)
+            return None
         if iterations < PBKDF2_ITERATIONS:
             try:
                 set_master_password(db, pw)
@@ -265,8 +272,9 @@ class PasteAccountsDialog(tk.Toplevel):
         ttk.Label(frm, justify="left", text=tr(
             "Paste a list of accounts, one per line. Separate fields any way: ; : | , tab or space.\n"
             "Examples:   login;password;mail@wp.pl     login:password     mail@wp.pl password     login;mail@wp.pl\n"
-            "The field with @ is the e-mail, the first other one is the login, then the password, "
-            "the rest goes to notes.")).pack(anchor="w")
+            "The field with @ is the e-mail, the first other one is the login, then the password. "
+            "What comes after the e-mail goes to notes;\n"
+            "without an e-mail everything after the login is the password.")).pack(anchor="w")
         self.no_pw = tk.BooleanVar(value=False)
         ttk.Checkbutton(frm, text=tr("List without passwords (login + e-mail, I will add passwords later)"),
                         variable=self.no_pw, command=self.preview).pack(anchor="w", pady=4)
@@ -430,6 +438,12 @@ class App(tk.Tk):
         self.geometry("1280x760")
         self.minsize(900, 500)
         self.data_dir = data_dir or default_data_dir()
+        # Two windows would write with two keys after a master password change in one of them.
+        self._lock = lock_data_dir(self.data_dir)
+        if self._lock is None:
+            messagebox.showinfo("EveKonta", tr("EveKonta is already open."), parent=self)
+            self.destroy()
+            raise SystemExit(0)
         self.db = Db(self.data_dir / "evekonta.sqlite3")
         i18n.set_language(self.db.get_setting("language", i18n.DEFAULT_LANGUAGE))
         self._ui_queue: queue.Queue = queue.Queue()
@@ -759,8 +773,8 @@ class App(tk.Tk):
         sort = self.alert_sorts.get(self.alerts_sort.get(), reports.SORT_SEVERITY)
         shown = reports.sort_alerts(reports.filter_alerts(alerts, None if account == all_label else account), sort)
         rows = [{"severity": a.severity_label, "account": a.account, "character": a.character, "what": a.what,
-                 "when": reports.fmt_delta(a.when, now) if a.when else "", "_sort": {"severity": a.severity},
-                 "_tag": f"sev{a.severity}"} for a in shown]
+                 "when": reports.fmt_delta(a.when, now) if a.when else "",
+                 "_sort": {"severity": a.severity, "when": a.when_sort}, "_tag": f"sev{a.severity}"} for a in shown]
         self.alerts_table.set_rows(rows, tag_key="_tag")
         urgent = sum(1 for a in shown if a.severity == 0)
         soon = sum(1 for a in shown if a.severity == 1)
@@ -924,6 +938,11 @@ class App(tk.Tk):
             text += "\n\n" + "\n".join(tr("Line {line}: {reason}", line=s.line, reason=s.reason) for s in shown)
             if len(report.skipped) > len(shown):
                 text += "\n" + tr("…and {n} more", n=len(report.skipped) - len(shown))
+        if report.warnings:
+            text += "\n\n" + "\n".join(tr("Line {line}: {reason}", line=w.line, reason=w.reason)
+                                       for w in report.warnings[:IMPORT_SKIPPED_SHOWN])
+            if len(report.warnings) > IMPORT_SKIPPED_SHOWN:
+                text += "\n" + tr("…and {n} more", n=len(report.warnings) - IMPORT_SKIPPED_SHOWN)
         messagebox.showinfo(tr("Import CSV"), text, parent=self)
 
     def export_csv(self):
@@ -939,7 +958,11 @@ class App(tk.Tk):
                                      "go to the cloud.\n\nSave here anyway?"), icon="warning", parent=self):
             return
         if path:
-            count = csvio.export_accounts(self.db, self.vault, Path(path), bool(with_pw))
+            try:
+                count = csvio.export_accounts(self.db, self.vault, Path(path), bool(with_pw))
+            except OSError as exc:  # open in Excel, read-only folder, full disk
+                messagebox.showerror(tr("Export CSV"), tr("The file was not saved: {error}", error=exc), parent=self)
+                return
             self.set_status(tr("Saved {n} accounts to {path}", n=count, path=path))
 
     # --- actions: characters -----------------------------------------------------
@@ -1035,7 +1058,7 @@ class App(tk.Tk):
                 if only:
                     errors = {}
                     for i, cid in enumerate(only, 1):
-                        err = self.syncer.sync_character(cid)
+                        err = self.syncer.sync_guarded(cid, self._cancel)
                         if err:
                             errors[str(cid)] = err
                         progress(i, len(only), str(cid))

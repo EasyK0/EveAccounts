@@ -43,7 +43,15 @@ PL: dict[str, str] = {
     "no login and no e-mail": "brak loginu i e-maila",
     "login {login} is already in the database": "login {login} jest już w bazie",
     "login {login} repeats line {line}": "login {login} powtarza wiersz {line}",
+    "Omega date {date} is not YYYY-MM-DD, so it gives no alerts":
+        "data omegi {date} nie jest w formacie RRRR-MM-DD, więc nie będzie uwag",
+    "The file was not saved: {error}": "Plik nie został zapisany: {error}",
     # --- master password
+    "EveKonta is already open.": "EveKonta jest już otwarta.",
+    "{error}\n\nThe database can be opened only on the Windows account where it was made. "
+    "To start with an empty one, move this file away:\n{path}":
+        "{error}\n\nBazę da się otworzyć tylko na koncie Windows, na którym powstała. "
+        "Żeby zacząć od pustej, przenieś ten plik:\n{path}",
     "EveKonta – first start": "EveKonta – pierwsze uruchomienie",
     "Set a master password. It encrypts account passwords and character tokens.\n\n"
     "Remember it: without it the saved passwords cannot be read.":
@@ -86,10 +94,13 @@ PL: dict[str, str] = {
     "Paste accounts": "Wklej konta",
     "Paste a list of accounts, one per line. Separate fields any way: ; : | , tab or space.\n"
     "Examples:   login;password;mail@wp.pl     login:password     mail@wp.pl password     login;mail@wp.pl\n"
-    "The field with @ is the e-mail, the first other one is the login, then the password, the rest goes to notes.":
+    "The field with @ is the e-mail, the first other one is the login, then the password. "
+    "What comes after the e-mail goes to notes;\n"
+    "without an e-mail everything after the login is the password.":
         "Wklej listę kont, jedno konto w linii. Pola rozdziel dowolnie: ; : | , tabulatorem albo spacją.\n"
         "Przykłady:   login;hasło;mail@wp.pl     login:hasło     mail@wp.pl hasło     login;mail@wp.pl\n"
-        "Pole z @ to e-mail, pierwsze inne to login, potem hasło, reszta trafia do notatek.",
+        "Pole z @ to e-mail, pierwsze inne to login, potem hasło. To, co jest po e-mailu, trafia do notatek;\n"
+        "bez e-maila wszystko po loginie jest hasłem.",
     "List without passwords (login + e-mail, I will add passwords later)":
         "Lista bez haseł (login + e-mail, hasła dopiszę później)",
     "Shared password for accounts without one (optional):": "Wspólne hasło dla kont bez hasła (opcjonalnie):",
