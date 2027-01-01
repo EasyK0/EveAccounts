@@ -13,13 +13,13 @@ What could be read:
 - The names of all accounts. "Paste accounts" uses the login as the name when the list has no names (or the e-mail when there is no login either), so these logins and e-mails could be read too.
 - Logins, e-mails and notes saved before 1.3.0. Version 1.3.0 encrypted them, but parts of the old text stayed in unused space of the file.
 
-Passwords, e-mail passwords and character tokens were always encrypted, with one exception: before 1.2.1 "Paste accounts" put the end of a password into the notes when the password had the separator or a space in it.
+Passwords, e-mail passwords and character tokens were always encrypted, with one exception: before 1.3.0 the end of a password could be saved in the notes or the e-mail, which were not encrypted then. This happened to a password with the separator or a space in it that was added with "Paste accounts" (in 1.2.1 only when the list had a header line), and to a password with a quote together with the separator that came from "Import CSV".
 
 What to do:
 
 1. Start 1.3.2 and enter your master password once. The app encrypts the names and cleans the file by itself. What you see, search and export stays the same.
 2. Delete copies and backups of the database file made with older versions, because the text can still be read there.
-3. If you pasted accounts before 1.2.1 and a password had the separator or a space in it, change that password.
+3. If you added a password like that before 1.3.0, change it.
 4. Do not open the database with 1.3.1 or older again. It shows unreadable account names, and after a master password change there the new version cannot open the database any more.
 
 Changes:
