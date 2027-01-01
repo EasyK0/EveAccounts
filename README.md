@@ -37,7 +37,7 @@ Game words: **SP** = skill points, **ISK** = the game's money, **PI** = producti
 
 ![Short walk through the tabs](docs/demo.gif)
 
-<sub>Screenshots use generated demo data (made-up accounts and characters).</sub>
+<sub>Screenshots use made-up accounts and characters.</sub>
 
 ## Technologies
 
