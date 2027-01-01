@@ -15,7 +15,7 @@ from . import __version__
 
 ESI_BASE = "https://esi.evetech.net"
 ESI_COMPAT_DATE = "2025-09-30"
-USER_AGENT = f"EveKonta/{__version__} (private multibox tool)"
+USER_AGENT = f"EveKonta/{__version__} (+https://github.com/EasyK0/EveAccounts)"
 
 
 @dataclass
