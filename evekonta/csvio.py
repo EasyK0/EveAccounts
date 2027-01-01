@@ -141,12 +141,6 @@ def import_accounts_report(db: Db, vault: Vault, path: Path) -> ImportReport:
     return report
 
 
-def import_accounts(db: Db, vault: Vault, path: Path) -> tuple[int, int]:
-    """Returns (added, skipped). See import_accounts_report for the reasons."""
-    report = import_accounts_report(db, vault, path)
-    return report.added, len(report.skipped)
-
-
 def export_accounts(db: Db, vault: Vault, path: Path, include_passwords: bool) -> int:
     rows = db.list_accounts()
     with open(path, "w", newline="", encoding="utf-8-sig") as fh:

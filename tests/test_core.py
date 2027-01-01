@@ -293,8 +293,8 @@ def test_account_search_and_csv(db, vault, tmp_path):
                    "Main;demo_main;Pw1;main@example.com;mailpw;2026-10-12;\n"
                    "Alt 2;alt2;Pw2;alt2@example.com;;;farma\n"
                    "Dup;DEMO_MAIN;x;;;;\n", encoding="utf-8")
-    added, skipped = csvio.import_accounts(db, vault, src)
-    assert (added, skipped) == (2, 1)
+    report = csvio.import_accounts_report(db, vault, src)
+    assert report.added == 2 and len(report.skipped) == 1
     acc = db.list_accounts("ALT2@")
     assert len(acc) == 1 and acc[0]["login"] == "alt2"
     assert vault.decrypt(acc[0]["password_enc"]) == "Pw2"
@@ -314,7 +314,8 @@ def test_account_search_and_csv(db, vault, tmp_path):
     assert text.splitlines()[0] == "name;login;password;email;email_password;omega;notes;characters"
     # an English export can be imported again
     db2 = Db(":memory:")
-    assert csvio.import_accounts(db2, vault, out) == (2, 0)
+    report = csvio.import_accounts_report(db2, vault, out)
+    assert report.added == 2 and report.skipped == []
     db2.close()
     csvio.export_accounts(db, vault, out, include_passwords=False)
     assert "Pw1" not in out.read_text(encoding="utf-8-sig")
@@ -344,8 +345,9 @@ def test_csv_import_reports_skipped_rows(db, vault, tmp_path):
         (10, "login alt3 repeats line 8"),
     ]
     assert vault.decrypt(db.list_accounts("alt3")[0]["password_enc"]) == "two\nline pw"
-    # the old two-number form still works
-    assert csvio.import_accounts(Db(":memory:"), vault, src) == (4, 3)
+    # without old_alt in the database its row is added too
+    report = csvio.import_accounts_report(Db(":memory:"), vault, src)
+    assert report.added == 4 and len(report.skipped) == 3
 
 
 def test_csv_import_reasons_in_polish(db, vault, tmp_path):
@@ -552,7 +554,8 @@ def test_csv_export_guards_formulas_and_import_restores_them(db, vault, tmp_path
     line = out.read_text(encoding="utf-8-sig").splitlines()[1]
     assert line.startswith('"\'=HYPERLINK') and ";'+alt;'-pw;'@mail;" in line
     db2 = Db(":memory:")
-    assert csvio.import_accounts(db2, vault, out) == (1, 0)
+    report = csvio.import_accounts_report(db2, vault, out)
+    assert report.added == 1 and report.skipped == []
     acc = db2.list_accounts()[0]
     assert (acc["name"], acc["login"], acc["email"], acc["notes"]) == ("=HYPERLINK(\"x\")", "+alt", "@mail", "'quoted")
     assert vault.decrypt(acc["password_enc"]) == "-pw"

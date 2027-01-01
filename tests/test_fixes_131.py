@@ -26,7 +26,8 @@ def test_exported_passwords_come_back_the_same(db, vault, tmp_path, passwords): 
         db.add_account(login=f"pilot{i}", password_enc=vault.encrypt(pw))
     csvio.export_accounts(db, vault, tmp_path / "out.csv", include_passwords=True)
     db2 = Db(":memory:")
-    assert csvio.import_accounts(db2, vault, tmp_path / "out.csv") == (len(passwords), 0)
+    report = csvio.import_accounts_report(db2, vault, tmp_path / "out.csv")
+    assert report.added == len(passwords) and report.skipped == []
     assert [vault.decrypt(a["password_enc"]) for a in db2.list_accounts()] == passwords
     db2.close()
 
@@ -37,7 +38,8 @@ def test_the_header_line_decides_the_separator(db, vault, tmp_path, sep):  # noq
     others = ";,\t".replace(sep, "")
     path.write_text(sep.join(["login", "password"]) + "\n" + sep.join(["pilot", f"p{others}{others}w"]) + "\n",
                     encoding="utf-8")
-    assert csvio.import_accounts(db, vault, path) == (1, 0)
+    report = csvio.import_accounts_report(db, vault, path)
+    assert report.added == 1 and report.skipped == []
     assert vault.decrypt(db.list_accounts()[0]["password_enc"]) == f"p{others}{others}w"
 
 
