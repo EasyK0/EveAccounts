@@ -4,6 +4,9 @@ All notable changes to EveKonta. Adding a new version at the top publishes a Git
 
 ## [Unreleased]
 
+- `start-z-konsola.bat` is now `start-with-console.bat`, and the example file `konta-przyklad.csv` is now `example-accounts.csv`. The database and its folder keep their names.
+- The app tells the EVE servers the address of this repo in its User-Agent. The README is shorter.
+
 ## [1.3.2] - 2027-01-01
 
 **Please update.** In older versions some logins could be read in the database file `%LOCALAPPDATA%\EveKonta\evekonta.sqlite3` without the master password, by anyone who could open that file or a copy of it.
