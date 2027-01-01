@@ -30,6 +30,7 @@ Changes:
 - README: a list of what is encrypted in the database and what is not, the limits of clearing the clipboard, and a first paragraph for people who do not play EVE Online.
 - The example CSV and the help text of "Paste accounts" use example.com addresses.
 - New tests search the raw database file for readable text and check the Windows encryption.
+- New screenshots, taken on Windows 11.
 
 ## [1.3.1] - 2026-12-22
 
