@@ -335,15 +335,7 @@ class Syncer:
         missing = sorted(i for i in wanted - self.db.known_name_ids() if i and i < STRUCTURE_MIN)
         for start in range(0, len(missing), 1000):
             chunk = missing[start:start + 1000]
-            try:
-                found = self.esi.post("/universe/names", chunk) or []
-            except EsiError as exc:
-                if exc.status != 404 or len(chunk) == 1:
-                    if exc.status == 404:
-                        continue
-                    raise
-                # the chunk holds an unknown ID: split it in half
-                found = self._names_bisect(chunk)
+            found = self._names_bisect(chunk)
             self.db.save_names({int(r["id"]): (r["name"], r.get("category", "")) for r in found})
 
         if not self.db.get_setting("structures_asked_again"):
@@ -378,6 +370,7 @@ class Syncer:
                 raise
             if len(ids) == 1:
                 return []
+            # one of the IDs is unknown: split them in half
             mid = len(ids) // 2
             return self._names_bisect(ids[:mid]) + self._names_bisect(ids[mid:])
 

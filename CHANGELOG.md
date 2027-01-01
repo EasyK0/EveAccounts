@@ -6,6 +6,7 @@ All notable changes to EveKonta. Adding a new version at the top publishes a Git
 
 - `start-z-konsola.bat` is now `start-with-console.bat`, and the example file `konta-przyklad.csv` is now `example-accounts.csv`. The database and its folder keep their names.
 - The app tells the EVE servers the address of this repo in its User-Agent. The README is shorter.
+- Looking up names asks the EVE servers once less when one of the IDs is unknown.
 
 ## [1.3.2] - 2027-01-01
 

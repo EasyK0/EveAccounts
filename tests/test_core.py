@@ -257,6 +257,7 @@ def test_names_bisect_skips_unknown_ids(db, vault):
     syncer.resolve_names()
     assert db.name_of(30000142) == "Jita"
     assert db.name_of(31999999) == "31999999"
+    assert len(fake.calls) == 3  # both IDs together, then each half once
 
 
 def test_esi_retries_then_raises():
