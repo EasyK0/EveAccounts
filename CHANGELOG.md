@@ -4,10 +4,32 @@ All notable changes to EveKonta. Adding a new version at the top publishes a Git
 
 ## [Unreleased]
 
-- Security: account names are now encrypted in the database like logins, e-mails and notes. "Paste accounts" uses the login as the name when the list has no names, so those logins could be read in the file `evekonta.sqlite3`. Existing names are encrypted when you unlock the app. What you see, search and export stays the same.
-- Security: logins, e-mails and notes from before 1.3.0 could still be read in unused parts of the database file after the upgrade. The file is now rewritten once at unlock, and again after a master password change. Deleted or replaced text is overwritten with zeros from now on.
+## [1.3.2] - 2027-01-01
+
+**Please update.** In older versions some logins could be read in the database file `%LOCALAPPDATA%\EveKonta\evekonta.sqlite3` without the master password, by anyone who could open that file or a copy of it.
+
+What could be read:
+
+- The names of all accounts. "Paste accounts" uses the login as the name when the list has no names (or the e-mail when there is no login either), so these logins and e-mails could be read too.
+- Logins, e-mails and notes saved before 1.3.0. Version 1.3.0 encrypted them, but parts of the old text stayed in unused space of the file.
+
+Passwords, e-mail passwords and character tokens were always encrypted, with one exception: before 1.2.1 "Paste accounts" put the end of a password into the notes when the password had the separator or a space in it.
+
+What to do:
+
+1. Start 1.3.2 and enter your master password once. The app encrypts the names and cleans the file by itself. What you see, search and export stays the same.
+2. Delete copies and backups of the database file made with older versions, because the text can still be read there.
+3. If you pasted accounts before 1.2.1 and a password had the separator or a space in it, change that password.
+4. Do not open the database with 1.3.1 or older again. It shows unreadable account names, and after a master password change there the new version cannot open the database any more.
+
+Changes:
+
+- Security: account names are encrypted like logins, e-mails and notes. Existing names are encrypted when you unlock the app.
+- Security: the database file is rewritten once at unlock, and again after every master password change, so that no old text is left in it. Deleted or replaced text is now overwritten with zeros.
 - An old name or note that starts with `enc:` no longer stops the database from opening.
+- README: a list of what is encrypted in the database and what is not, the limits of clearing the clipboard, and a first paragraph for people who do not play EVE Online.
 - The example CSV and the help text of "Paste accounts" use example.com addresses.
+- New tests search the raw database file for readable text and check the Windows encryption.
 
 ## [1.3.1] - 2026-12-22
 
