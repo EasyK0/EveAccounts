@@ -567,7 +567,7 @@ class App(tk.Tk):
 
     def rebuild(self):
         """Builds the window again, e.g. after the language changed."""
-        tab = self.nb.index("current") if hasattr(self, "nb") else 0
+        tab = self.nb.index("current")
         for child in self.winfo_children():
             child.destroy()
         self._build()
@@ -786,7 +786,7 @@ class App(tk.Tk):
 
     def refresh_chars(self):
         rows = reports.character_rows(self.db)
-        text = self.char_filter.get().strip().lower() if hasattr(self, "char_filter") else ""
+        text = self.char_filter.get().strip().lower()
         if text:
             rows = [r for r in rows if text in r["character"].lower() or text in r["account"].lower()
                     or text in r["system"].lower()]
@@ -803,7 +803,7 @@ class App(tk.Tk):
             assets=reports.fmt_isk(t["assets"]), total=reports.fmt_isk(t["total"])))
 
     def refresh_accounts(self):
-        rows = [dict(r) for r in self.db.list_accounts(self.account_filter.get().strip())]
+        rows = self.db.list_accounts(self.account_filter.get().strip())
         self.accounts_table.set_rows(rows, iid_key="id")
         self.accounts_count.set(tr("{n} accounts", n=len(rows)))
 
