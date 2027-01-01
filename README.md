@@ -46,7 +46,7 @@ The master password cannot be recovered. Back up your accounts with **Export CSV
 
 1. Add accounts: import a CSV (see [`example-accounts.csv`](example-accounts.csv)), paste a list, or type them in by hand.
 2. To fetch character data, create an application once at [developers.eveonline.com](https://developers.eveonline.com/applications). Choose the connection type "Authentication & API Access", the scopes listed in the Settings tab (there is a copy button) and the callback URL `http://localhost:8765/callback`. Then paste its Client ID into Settings and save.
-3. Select an account, click **Add character to account…** and log in on the official EVE login page. Use the incognito link to switch between accounts, so that the page does not reuse the previous login.
+3. Select an account, click **Add character to account…** and log in on the official EVE login page. Use the incognito link to switch between accounts, so that the page does not reuse the previous login. Each character logs in once; after that the app renews its access by itself.
 
 Data is fetched on demand and every 30 minutes while the app is open; you can change the interval or switch it off. Six characters are fetched at a time by default, and the app slows down when the game's API asks for it, so the first fetch for hundreds of characters takes a while.
 
