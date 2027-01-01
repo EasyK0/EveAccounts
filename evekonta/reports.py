@@ -229,7 +229,7 @@ def find_items(db: Db, text: str, limit: int = 500) -> list[dict]:
         out.append({
             "item": r["item"] + (tr(" (BP copy)") if r["bpc"] else ""),
             "character": r["character"],
-            "account": r["account_name"] or (db.unseal(r["account_login"]) if r["account_login"] else ""),
+            "account": db.unseal(r["account_name"]) or db.unseal(r["account_login"]),
             "location": location_name(db, r["root_location_id"], r["root_location_type"]),
             "qty": r["qty"],
             "value": value,

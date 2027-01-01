@@ -4,6 +4,9 @@ All notable changes to EveKonta. Adding a new version at the top publishes a Git
 
 ## [Unreleased]
 
+- Security: account names are now encrypted in the database like logins, e-mails and notes. "Paste accounts" uses the login as the name when the list has no names, so those logins could be read in the file `evekonta.sqlite3`. Existing names are encrypted when you unlock the app. What you see, search and export stays the same.
+- An old name or note that starts with `enc:` no longer stops the database from opening.
+
 ## [1.3.1] - 2026-12-22
 
 - **Import CSV cut some passwords** that contain a quote together with the separator (`a"b;c` became `a"b`), and could swallow the next row. If you imported a CSV before, check passwords with `"` in them. An Omega date the app cannot read (like `31/12/2026`) is now reported after the import.

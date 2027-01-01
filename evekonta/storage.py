@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import sys
 import threading
@@ -102,8 +103,10 @@ def utcnow_iso() -> str:
 
 
 # Account fields kept encrypted in the database, written as "enc:" + hex.
-SEALED_FIELDS = ("login", "email", "notes")
+SEALED_FIELDS = ("name", "login", "email", "notes")
 SEALED_PREFIX = "enc:"
+# Encrypted data starts with "D1" or "F2"; old plain text may start with "enc:" too, but not like this.
+SEALED = re.compile(SEALED_PREFIX + "(4431|4632)[0-9a-f]+")
 
 
 def lock_data_dir(folder: Path):
@@ -134,9 +137,11 @@ class Db:
             self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
         self.conn.commit()
-        # Set after the master password is entered; login, e-mail and notes are then
+        # Set after the master password is entered; name, login, e-mail and notes are then
         # encrypted with it. Without it (tests, first start) they stay plain text.
         self.vault = None
+        # encrypted -> plain text, because Windows needs about 1 ms for each value
+        self._unsealed: dict[str, str] = {}
 
     def close(self):
         with self.lock:
@@ -170,9 +175,11 @@ class Db:
         return SEALED_PREFIX + self.vault.encrypt(text).hex()
 
     def unseal(self, value: str | None) -> str:
-        if not value or not value.startswith(SEALED_PREFIX):
+        if not value or not SEALED.fullmatch(value):
             return value or ""
-        return self.vault.decrypt(bytes.fromhex(value[len(SEALED_PREFIX):]))
+        if value not in self._unsealed:
+            self._unsealed[value] = self.vault.decrypt(bytes.fromhex(value[len(SEALED_PREFIX):]))
+        return self._unsealed[value]
 
     def _open_account(self, row) -> dict:
         acc = dict(row)
@@ -181,10 +188,10 @@ class Db:
         return acc
 
     def seal_accounts(self) -> None:
-        """Encrypts login, e-mail and notes still saved as plain text (older versions)."""
+        """Encrypts name, login, e-mail and notes still saved as plain text (older versions)."""
         with self.lock:
-            for row in self.conn.execute("SELECT id, login, email, notes FROM accounts").fetchall():
-                plain = [k for k in SEALED_FIELDS if row[k] and not row[k].startswith(SEALED_PREFIX)]
+            for row in self.conn.execute("SELECT id, name, login, email, notes FROM accounts").fetchall():
+                plain = [k for k in SEALED_FIELDS if row[k] and not SEALED.fullmatch(row[k])]
                 if plain:
                     self.conn.execute("UPDATE accounts SET " + ", ".join(f"{k}=?" for k in plain) + " WHERE id=?",
                                       [self.seal(row[k]) for k in plain] + [row["id"]])
@@ -195,7 +202,7 @@ class Db:
         cur = self.execute(
             "INSERT INTO accounts(name, login, email, password_enc, email_password_enc, omega_until, notes,"
             " created_at) VALUES(?,?,?,?,?,?,?,?)",
-            (name, self.seal(login), self.seal(email), password_enc, email_password_enc, omega_until,
+            (self.seal(name), self.seal(login), self.seal(email), password_enc, email_password_enc, omega_until,
              self.seal(notes), utcnow_iso()),
         )
         return int(cur.lastrowid)
@@ -269,7 +276,8 @@ class Db:
                FROM characters c LEFT JOIN accounts a ON a.id = c.account_id"""
         ):
             row = dict(r)
-            row["account_login"] = self.unseal(row["account_login"]) if row["account_login"] else None
+            for key in ("account_name", "account_login"):
+                row[key] = self.unseal(row[key]) if row[key] else None
             rows.append(row)
         rows.sort(key=lambda r: ((r["account_name"] or r["account_login"] or "").lower(), r["name"].lower()))
         return rows
@@ -291,9 +299,9 @@ class Db:
             self.vault = new_vault
             try:
                 for acc_id, pw, email_pw, *sealed in accounts:
-                    c.execute("UPDATE accounts SET password_enc=?, email_password_enc=?, login=?, email=?, notes=?"
-                              " WHERE id=?", (new_vault.encrypt(pw), new_vault.encrypt(email_pw),
-                                              *(self.seal(v) for v in sealed), acc_id))
+                    c.execute("UPDATE accounts SET password_enc=?, email_password_enc=?, name=?, login=?, email=?,"
+                              " notes=? WHERE id=?", (new_vault.encrypt(pw), new_vault.encrypt(email_pw),
+                                                      *(self.seal(v) for v in sealed), acc_id))
                 for char_id, token in tokens:
                     c.execute("UPDATE characters SET refresh_enc=? WHERE character_id=?",
                               (new_vault.encrypt(token), char_id))
