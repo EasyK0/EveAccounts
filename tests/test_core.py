@@ -26,20 +26,6 @@ def ok(data, headers=None):
     return Response(200, headers or {}, json.dumps(data).encode())
 
 
-@pytest.fixture
-def vault():
-    salt = new_salt()
-    key = derive_key("tajne", salt)
-    return Vault(key, use_dpapi=False)
-
-
-@pytest.fixture
-def db():
-    d = Db(":memory:")
-    yield d
-    d.close()
-
-
 def test_vault_roundtrip_and_wrong_password():
     salt = new_salt()
     key = derive_key("haslo-glowne", salt)
