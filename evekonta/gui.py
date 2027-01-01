@@ -1113,8 +1113,9 @@ class App(tk.Tk):
     def save_settings(self):
         try:
             port = int(self.set_port.get())
-            assert 1024 <= port <= 65535
-        except (ValueError, AssertionError):
+            if not 1024 <= port <= 65535:
+                raise ValueError
+        except ValueError:
             messagebox.showwarning(tr("Settings"), tr("The port must be a number 1024–65535."), parent=self)
             return
         self.db.set_setting("client_id", self.set_client_id.get().strip())
