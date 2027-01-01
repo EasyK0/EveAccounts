@@ -1,5 +1,9 @@
 __pycache__/
-*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
 *.sqlite3
 *.csv
 !konta-przyklad.csv
