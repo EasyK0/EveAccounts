@@ -86,12 +86,12 @@ The network layer takes a pluggable transport. The tests use it to run the whole
 Requires Windows 10/11 and [Python 3.11+](https://www.python.org/downloads/).
 
 1. Download the [latest release](https://github.com/EasyK0/EveAccounts/releases) and unpack it.
-2. Run `start.bat`. Use `start-z-konsola.bat` instead ("start with console") to keep a console window open for error output.
+2. Run `start.bat`. Use `start-with-console.bat` instead to keep a console window open for error output.
 3. Choose a master password.
 
 ## Usage
 
-1. Add accounts by importing a CSV (see [`konta-przyklad.csv`](konta-przyklad.csv), the example file), pasting a list, or typing them in by hand.
+1. Add accounts by importing a CSV (see [`example-accounts.csv`](example-accounts.csv), the example file), pasting a list, or typing them in by hand.
 2. To fetch character data, create an application at [developers.eveonline.com](https://developers.eveonline.com/applications) once:
    - **Connection type:** Authentication & API Access, with the scopes listed in the Settings tab (there is a copy button),
    - **Callback URL:** `http://localhost:8765/callback`,

@@ -6,7 +6,7 @@ build/
 dist/
 *.sqlite3
 *.csv
-!konta-przyklad.csv
+!example-accounts.csv
 konta-lista.txt
 *.db
 *.egg-info/

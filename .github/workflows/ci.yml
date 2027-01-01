@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: No private files tracked
         run: |
-          bad=$(git ls-files | grep -Ei '(^|/)konta-lista\.txt$|\.sqlite3?$|\.db$|\.csv$' | grep -v '^konta-przyklad\.csv$' || true)
+          bad=$(git ls-files | grep -Ei '(^|/)konta-lista\.txt$|\.sqlite3?$|\.db$|\.csv$' | grep -v '^example-accounts\.csv$' || true)
           if [ -n "$bad" ]; then echo "Private files are tracked:"; echo "$bad"; exit 1; fi
       - name: .gitignore still covers them
         run: |
