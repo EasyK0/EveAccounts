@@ -28,7 +28,6 @@ def tr(text: str, /, **values) -> str:
     return text.format(**values) if values else text
 
 
-# Polish texts, keyed by the English original
 PL: dict[str, str] = {
     # --- crypto, csv
     "Unknown encrypted data format": "Nieznany format zaszyfrowanych danych",
