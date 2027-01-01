@@ -93,12 +93,12 @@ PL: dict[str, str] = {
     # --- paste accounts
     "Paste accounts": "Wklej konta",
     "Paste a list of accounts, one per line. Separate fields any way: ; : | , tab or space.\n"
-    "Examples:   login;password;mail@wp.pl     login:password     mail@wp.pl password     login;mail@wp.pl\n"
+    "Examples:   login;password;me@example.com   login:password   me@example.com password   login;me@example.com\n"
     "The field with @ is the e-mail, the first other one is the login, then the password. "
     "What comes after the e-mail goes to notes;\n"
     "without an e-mail everything after the login is the password.":
         "Wklej listę kont, jedno konto w linii. Pola rozdziel dowolnie: ; : | , tabulatorem albo spacją.\n"
-        "Przykłady:   login;hasło;mail@wp.pl     login:hasło     mail@wp.pl hasło     login;mail@wp.pl\n"
+        "Przykłady:   login;hasło;me@example.com   login:hasło   me@example.com hasło   login;me@example.com\n"
         "Pole z @ to e-mail, pierwsze inne to login, potem hasło. To, co jest po e-mailu, trafia do notatek;\n"
         "bez e-maila wszystko po loginie jest hasłem.",
     "List without passwords (login + e-mail, I will add passwords later)":

@@ -271,7 +271,8 @@ class PasteAccountsDialog(tk.Toplevel):
         frm.pack(fill="both", expand=True)
         ttk.Label(frm, justify="left", text=tr(
             "Paste a list of accounts, one per line. Separate fields any way: ; : | , tab or space.\n"
-            "Examples:   login;password;mail@wp.pl     login:password     mail@wp.pl password     login;mail@wp.pl\n"
+            "Examples:   login;password;me@example.com   login:password   "
+            "me@example.com password   login;me@example.com\n"
             "The field with @ is the e-mail, the first other one is the login, then the password. "
             "What comes after the e-mail goes to notes;\n"
             "without an e-mail everything after the login is the password.")).pack(anchor="w")

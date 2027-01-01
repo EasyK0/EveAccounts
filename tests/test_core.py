@@ -200,7 +200,7 @@ def make_syncer(db, vault, fake):
 
 def test_full_sync_flow(db, vault):
     fake = FakeEve()
-    acc = db.add_account(name="Konto 1", login="demo1", email="a@b.pl", password_enc=vault.encrypt("pw1"))
+    acc = db.add_account(name="Konto 1", login="demo1", email="demo1@example.com", password_enc=vault.encrypt("pw1"))
     syncer = make_syncer(db, vault, fake)
     tokens = sso.refresh("start", "cid", transport=fake, now=NOW_TS)
     syncer.add_token(tokens, acc)
@@ -290,12 +290,12 @@ def test_account_search_and_csv(db, vault, tmp_path):
     db.vault = vault
     src = tmp_path / "konta.csv"
     src.write_text("nazwa;login;hasło;email;haslo_email;omega;notatki\n"
-                   "Main;demo_main;Pw1;main@x.pl;mailpw;2026-10-12;\n"
-                   "Alt 2;alt2;Pw2;alt2@y.pl;;;farma\n"
+                   "Main;demo_main;Pw1;main@example.com;mailpw;2026-10-12;\n"
+                   "Alt 2;alt2;Pw2;alt2@example.com;;;farma\n"
                    "Dup;DEMO_MAIN;x;;;;\n", encoding="utf-8")
     added, skipped = csvio.import_accounts(db, vault, src)
     assert (added, skipped) == (2, 1)
-    acc = db.list_accounts("y.pl")
+    acc = db.list_accounts("ALT2@")
     assert len(acc) == 1 and acc[0]["login"] == "alt2"
     assert vault.decrypt(acc[0]["password_enc"]) == "Pw2"
     main = db.list_accounts("demo_main")[0]
@@ -327,12 +327,12 @@ def test_csv_import_reports_skipped_rows(db, vault, tmp_path):
     db.add_account(name="Old", login="old_alt", email="", password_enc=vault.encrypt("x"))
     src = tmp_path / "broken.csv"
     src.write_text("login;haslo;email;notatki\n"
-                   "alt1;Pw1;a1@wp.pl;\n"            # line 2: added
+                   "alt1;Pw1;alt1@example.com;\n"    # line 2: added
                    ";;;only a note\n"                 # line 3: no login, no e-mail
                    "OLD_ALT;Pw;;\n"                   # line 4: already in the database
                    "\n"                               # line 5: empty, ignored
                    "Alt1;Pw9;;\n"                     # line 6: repeats line 2
-                   ";;mail@wp.pl;\n"                  # line 7: e-mail only is fine
+                   ";;only@example.com;\n"           # line 7: e-mail only is fine
                    'alt3;"two\nline pw";;\n'          # lines 8-9: quoted cell over two lines, added
                    "alt3;again;;\n", encoding="utf-8", newline="")  # line 10: repeats line 8
     report = csvio.import_accounts_report(db, vault, src)
@@ -375,19 +375,19 @@ def test_auth_url_and_callback_server():
 
 
 def test_parse_pasted_formats(db, vault):
-    rows = csvio.parse_pasted("login;haslo;email\nalt1;Pw:1;a1@wp.pl\n\nalt2;Pw2;a2@wp.pl;farma PI\n")
+    rows = csvio.parse_pasted("login;haslo;email\nalt1;Pw:1;alt1@example.com\n\nalt2;Pw2;alt2@example.com;farma PI\n")
     assert rows == [
-        {"login": "alt1", "password": "Pw:1", "email": "a1@wp.pl", "notes": ""},
-        {"login": "alt2", "password": "Pw2", "email": "a2@wp.pl", "notes": "farma PI"},
+        {"login": "alt1", "password": "Pw:1", "email": "alt1@example.com", "notes": ""},
+        {"login": "alt2", "password": "Pw2", "email": "alt2@example.com", "notes": "farma PI"},
     ]
-    rows = csvio.parse_pasted("alt3:Haslo3\nalt4:Haslo4:alt4@gmail.com\n")
+    rows = csvio.parse_pasted("alt3:Haslo3\nalt4:Haslo4:alt4@example.com\n")
     assert rows[0] == {"login": "alt3", "password": "Haslo3", "email": "", "notes": ""}
-    assert rows[1]["email"] == "alt4@gmail.com" and rows[1]["password"] == "Haslo4"
-    rows = csvio.parse_pasted("mail5@o2.pl Haslo5\n")
-    assert rows[0] == {"login": "mail5@o2.pl", "password": "Haslo5", "email": "mail5@o2.pl", "notes": ""}
-    rows = csvio.parse_pasted("alt6;alt6@wp.pl\nalt7 alt7@wp.pl Pochven\n", with_passwords=False)
-    assert rows == [{"login": "alt6", "password": "", "email": "alt6@wp.pl", "notes": ""},
-                    {"login": "alt7", "password": "", "email": "alt7@wp.pl", "notes": "Pochven"}]
+    assert rows[1]["email"] == "alt4@example.com" and rows[1]["password"] == "Haslo4"
+    rows = csvio.parse_pasted("mail5@example.com Haslo5\n")
+    assert rows[0] == {"login": "mail5@example.com", "password": "Haslo5", "email": "mail5@example.com", "notes": ""}
+    rows = csvio.parse_pasted("alt6;alt6@example.com\nalt7 alt7@example.com Pochven\n", with_passwords=False)
+    assert rows == [{"login": "alt6", "password": "", "email": "alt6@example.com", "notes": ""},
+                    {"login": "alt7", "password": "", "email": "alt7@example.com", "notes": "Pochven"}]
     # the header decides the columns, also without the "no passwords" option
     rows = csvio.parse_pasted("login;email\ndemo_pilot1;shared@example.com\ndemo_pilot2;shared@example.com\n")
     assert rows[0]["login"] == "demo_pilot1" and rows[0]["email"] == "shared@example.com"
@@ -395,8 +395,8 @@ def test_parse_pasted_formats(db, vault):
     # a password with the separator or spaces in it stays whole and never lands in the notes
     assert csvio.parse_pasted("pilot1:pa:ss\npilot2:abc")[0] == {"login": "pilot1", "password": "pa:ss",
                                                                   "email": "", "notes": ""}
-    assert csvio.parse_pasted("pilot1;Secr;et1;mail@x.com;farm")[0] == {
-        "login": "pilot1", "password": "Secr;et1", "email": "mail@x.com", "notes": "farm"}
+    assert csvio.parse_pasted("pilot1;Secr;et1;pilot1@example.com;farm")[0] == {
+        "login": "pilot1", "password": "Secr;et1", "email": "pilot1@example.com", "notes": "farm"}
     assert csvio.parse_pasted("pilot1 my secret pass")[0]["password"] == "my secret pass"
     added, skipped = csvio.add_parsed(db, vault, csvio.parse_pasted("a:1\nb:2\nA:3"))
     assert (added, skipped) == (2, 1)
@@ -488,18 +488,18 @@ def test_asset_value_drops_to_zero_when_everything_is_gone(db, vault):
 
 
 def test_login_email_and_notes_are_encrypted_and_still_searchable(db, vault):
-    plain_id = db.add_account(name="Old", login="old_login", email="old@x.pl", notes="from 1.2")
+    plain_id = db.add_account(name="Old", login="old_login", email="old@example.com", notes="from 1.2")
     db.vault = vault
     db.seal_accounts()  # an older database: plain text gets encrypted at unlock
-    db.add_account(name="Main", login="demo_main", email="main@x.pl", notes="farm alt")
+    db.add_account(name="Main", login="demo_main", email="main@example.com", notes="farm alt")
     raw = " ".join(str(v) for r in db.query("SELECT login, email, notes FROM accounts") for v in tuple(r))
-    for secret in ("old_login", "old@x.pl", "from 1.2", "demo_main", "main@x.pl", "farm alt"):
+    for secret in ("old_login", "old@example.com", "from 1.2", "demo_main", "main@example.com", "farm alt"):
         assert secret not in raw
     assert db.get_account(plain_id)["login"] == "old_login"
     assert [a["login"] for a in db.list_accounts("FARM")] == ["demo_main"]
     assert [a["login"] for a in db.list_accounts()] == ["demo_main", "old_login"]
     db.update_account(plain_id, notes="changed")
-    assert db.list_accounts("changed")[0]["email"] == "old@x.pl"
+    assert db.list_accounts("changed")[0]["email"] == "old@example.com"
     assert db.account_logins() == {"old_login", "demo_main"}
     db.execute("INSERT INTO characters(character_id, name, account_id) VALUES(5, 'Pilot', ?)", (plain_id,))
     assert db.list_characters()[0]["account_login"] == "old_login"
