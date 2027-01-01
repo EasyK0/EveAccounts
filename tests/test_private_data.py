@@ -188,3 +188,33 @@ def test_deleted_and_re_encrypted_data_leaves_the_file(vault, tmp_path):
     assert not any(text in raw(path) for text in old)
     assert db.get_account(kept)["login"] == "kept_login" and db.get_setting("file_cleaned") == "1"
     db.close()
+
+
+def test_a_deleted_account_leaves_the_file_when_the_app_closes(vault, tmp_path):
+    path = tmp_path / "accounts.sqlite3"
+    db = Db(path)
+    db.vault = vault
+    db.seal_accounts()
+    gone = db.add_account(login="gone_login")
+    db.add_account(login="kept_login")
+    old = db.query("SELECT login FROM accounts WHERE id=?", (gone,))[0]["login"].encode()
+    db.delete_account(gone)
+    db.close()
+    assert old not in raw(path)
+
+
+def test_a_clean_up_missed_after_a_password_change_is_done_at_the_next_unlock(vault, tmp_path, monkeypatch):
+    path = tmp_path / "accounts.sqlite3"
+    db = Db(path)
+    db.vault = vault
+    db.add_account(login="main_login")
+    db.seal_accounts()
+    new_vault = Vault(b"n" * 32, use_dpapi=False)
+    with monkeypatch.context() as m:
+        m.setattr(db, "clean_file", lambda: None)  # the app ends before the file is rewritten
+        db.rekey(new_vault, {})
+    assert db.get_setting("file_cleaned") == ""
+    db.vault = new_vault
+    db.seal_accounts()
+    assert db.get_setting("file_cleaned") == "1" and db.get_account(1)["login"] == "main_login"
+    db.close()
