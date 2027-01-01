@@ -205,50 +205,48 @@ class Syncer:
                 raise
 
     def _store(self, cid: int, data: CharData) -> None:
-        db = self.db
-        with db.lock:
-            c = db.conn
-            fields = {
-                "total_sp": data.total_sp, "unallocated_sp": data.unallocated_sp, "wallet": data.wallet,
-                "solar_system_id": data.solar_system_id,
-            }
-            if data.queue_len is not None:
-                fields.update(queue_len=data.queue_len, queue_end=data.queue_end,
-                              queue_paused=1 if data.queue_paused else 0,
-                              training_type_id=data.training_type_id, training_level=data.training_level)
-            fields = {k: v for k, v in fields.items() if v is not None or k.startswith(("queue", "training"))}
-            if data.assets == []:
-                fields["assets_value"] = 0  # sold or moved everything: compute_values() skips it
-            fields["last_sync"] = utcnow_iso()
-            fields["last_error"] = "; ".join(data.errors)[:300]
-            fields["token_ok"] = 1
-            c.execute("UPDATE characters SET " + ", ".join(f"{k}=?" for k in fields) + " WHERE character_id=?",
-                      [*fields.values(), cid])
-            if data.jobs is not None:
-                c.execute("DELETE FROM industry_jobs WHERE character_id=?", (cid,))
-                c.executemany(
-                    "INSERT INTO industry_jobs VALUES(?,?,?,?,?,?,?,?)",
-                    [(cid, j["job_id"], j.get("activity_id"), j.get("blueprint_type_id"), j.get("product_type_id"),
-                      j.get("runs"), j.get("status"), j.get("end_date")) for j in data.jobs],
-                )
-            if data.planets is not None:
-                c.execute("DELETE FROM planets WHERE character_id=?", (cid,))
-                c.executemany(
-                    "INSERT INTO planets VALUES(?,?,?,?,?,?)",
-                    [(cid, p["planet_id"], p["planet_type"], p["solar_system_id"], p["extractors"], p["expiry"])
-                     for p in data.planets],
-                )
-            if data.assets is not None:
-                # assets that move while the pages are read can come twice
-                assets = {a["item_id"]: a for a in data.assets}.values()
-                c.execute("DELETE FROM assets WHERE character_id=?", (cid,))
-                c.executemany(
-                    "INSERT INTO assets VALUES(?,?,?,?,?,?,?,?,?)",
-                    [(cid, a["item_id"], a["type_id"], a.get("quantity", 1), a.get("location_flag"),
-                      a.get("root_location_id"), a.get("root_location_type"), 1 if a.get("is_singleton") else 0,
-                      1 if a.get("is_blueprint_copy") else 0) for a in assets],
-                )
-            c.commit()
+        c = self.db.conn
+        fields = {
+            "total_sp": data.total_sp, "unallocated_sp": data.unallocated_sp, "wallet": data.wallet,
+            "solar_system_id": data.solar_system_id,
+        }
+        if data.queue_len is not None:
+            fields.update(queue_len=data.queue_len, queue_end=data.queue_end,
+                          queue_paused=1 if data.queue_paused else 0,
+                          training_type_id=data.training_type_id, training_level=data.training_level)
+        fields = {k: v for k, v in fields.items() if v is not None or k.startswith(("queue", "training"))}
+        if data.assets == []:
+            fields["assets_value"] = 0  # sold or moved everything: compute_values() skips it
+        fields["last_sync"] = utcnow_iso()
+        fields["last_error"] = "; ".join(data.errors)[:300]
+        fields["token_ok"] = 1
+        c.execute("UPDATE characters SET " + ", ".join(f"{k}=?" for k in fields) + " WHERE character_id=?",
+                  [*fields.values(), cid])
+        if data.jobs is not None:
+            c.execute("DELETE FROM industry_jobs WHERE character_id=?", (cid,))
+            c.executemany(
+                "INSERT INTO industry_jobs VALUES(?,?,?,?,?,?,?,?)",
+                [(cid, j["job_id"], j.get("activity_id"), j.get("blueprint_type_id"), j.get("product_type_id"),
+                  j.get("runs"), j.get("status"), j.get("end_date")) for j in data.jobs],
+            )
+        if data.planets is not None:
+            c.execute("DELETE FROM planets WHERE character_id=?", (cid,))
+            c.executemany(
+                "INSERT INTO planets VALUES(?,?,?,?,?,?)",
+                [(cid, p["planet_id"], p["planet_type"], p["solar_system_id"], p["extractors"], p["expiry"])
+                 for p in data.planets],
+            )
+        if data.assets is not None:
+            # assets that move while the pages are read can come twice
+            assets = {a["item_id"]: a for a in data.assets}.values()
+            c.execute("DELETE FROM assets WHERE character_id=?", (cid,))
+            c.executemany(
+                "INSERT INTO assets VALUES(?,?,?,?,?,?,?,?,?)",
+                [(cid, a["item_id"], a["type_id"], a.get("quantity", 1), a.get("location_flag"),
+                  a.get("root_location_id"), a.get("root_location_type"), 1 if a.get("is_singleton") else 0,
+                  1 if a.get("is_blueprint_copy") else 0) for a in assets],
+            )
+        c.commit()
 
     def sync_character(self, cid: int) -> str | None:
         try:
