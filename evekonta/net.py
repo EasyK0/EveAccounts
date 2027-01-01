@@ -50,10 +50,9 @@ class EsiError(Exception):
 class EsiClient:
     """ESI calls with retries and error-limit tracking."""
 
-    def __init__(self, transport: Transport = urllib_transport, *, sleep=time.sleep, base: str = ESI_BASE):
+    def __init__(self, transport: Transport = urllib_transport, *, sleep=time.sleep):
         self._transport = transport
         self._sleep = sleep
-        self._base = base
         self._lock = threading.Lock()
         self._pause_until = 0.0
 
@@ -65,7 +64,7 @@ class EsiClient:
 
     def request(self, method: str, path: str, *, token: str | None = None, params: dict | None = None,
                 body=None) -> Response:
-        url = self._base + path
+        url = ESI_BASE + path
         if params:
             url += "?" + urllib.parse.urlencode(params)
         headers = {
@@ -102,8 +101,8 @@ class EsiClient:
             with self._lock:
                 self._pause_until = max(self._pause_until, time.monotonic() + _to_float(reset, 10) + 1)
 
-    def get(self, path: str, *, token: str | None = None, params: dict | None = None):
-        return self.request("GET", path, token=token, params=params).json()
+    def get(self, path: str, *, token: str | None = None):
+        return self.request("GET", path, token=token).json()
 
     def get_paged(self, path: str, *, token: str | None = None) -> list:
         first = self.request("GET", path, token=token, params={"page": 1})
@@ -113,8 +112,8 @@ class EsiClient:
             items.extend(self.request("GET", path, token=token, params={"page": page}).json() or [])
         return items
 
-    def post(self, path: str, body, *, token: str | None = None):
-        return self.request("POST", path, token=token, body=body).json()
+    def post(self, path: str, body):
+        return self.request("POST", path, body=body).json()
 
 
 def _to_float(value, default: float) -> float:

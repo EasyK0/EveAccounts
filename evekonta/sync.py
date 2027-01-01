@@ -125,7 +125,7 @@ class Syncer:
         try:
             tokens = sso.refresh(refresh_token, self.client_id, self.client_secret, self.transport, self.clock())
         except sso.InvalidToken as exc:
-            self.db.mark_token(character_id, False, str(exc))
+            self.db.mark_token_failed(character_id, str(exc))
             raise
         # CCP may hand out a new refresh token: store it right away
         if tokens.refresh_token != refresh_token:

@@ -281,9 +281,9 @@ class Db:
     def store_refresh_token(self, character_id: int, refresh_enc: bytes) -> None:
         self.execute("UPDATE characters SET refresh_enc=? WHERE character_id=?", (refresh_enc, character_id))
 
-    def mark_token(self, character_id: int, ok: bool, error: str = "") -> None:
-        self.execute("UPDATE characters SET token_ok=?, last_error=? WHERE character_id=?",
-                     (1 if ok else 0, error[:300], character_id))
+    def mark_token_failed(self, character_id: int, error: str) -> None:
+        self.execute("UPDATE characters SET token_ok=0, last_error=? WHERE character_id=?",
+                     (error[:300], character_id))
 
     def list_characters(self) -> list[dict]:
         rows = []
