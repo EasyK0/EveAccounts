@@ -1,5 +1,6 @@
 import base64
 import json
+import sys
 import urllib.parse
 from datetime import datetime, timezone
 
@@ -79,6 +80,22 @@ def test_fallback_uses_separate_keys_and_reads_old_data():
     assert v.decrypt(old) == "stare-haslo"
     # The F2 keystream is not the F1 one, so the vault key is not used twice.
     assert blob[18:-32] != bytes(a ^ b for a, b in zip(b"sekret", stream[:6], strict=True))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI exists only on Windows")
+def test_windows_encryption_needs_the_right_key_and_unchanged_data():
+    salt = new_salt()
+    v = Vault(derive_key("main password", salt))  # no use_dpapi: the same choice as in the app
+    blob = v.encrypt("My password!ąę")
+    assert blob[:2] == b"D1" and b"My password" not in blob
+    assert v.decrypt(blob) == "My password!ąę"
+    with pytest.raises(WrongPassword):
+        Vault(derive_key("other password", salt)).decrypt(blob)
+    for i in (len(blob) // 2, len(blob) - 1):
+        bad = bytearray(blob)
+        bad[i] ^= 1
+        with pytest.raises(WrongPassword):
+            v.decrypt(bytes(bad))
 
 
 def test_queue_summary():
