@@ -5,6 +5,7 @@ All notable changes to EveKonta. Adding a new version at the top publishes a Git
 ## [Unreleased]
 
 - Security: account names are now encrypted in the database like logins, e-mails and notes. "Paste accounts" uses the login as the name when the list has no names, so those logins could be read in the file `evekonta.sqlite3`. Existing names are encrypted when you unlock the app. What you see, search and export stays the same.
+- Security: logins, e-mails and notes from before 1.3.0 could still be read in unused parts of the database file after the upgrade. The file is now rewritten once at unlock, and again after a master password change. Deleted or replaced text is overwritten with zeros from now on.
 - An old name or note that starts with `enc:` no longer stops the database from opening.
 
 ## [1.3.1] - 2026-12-22

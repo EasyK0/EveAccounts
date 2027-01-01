@@ -133,6 +133,7 @@ class Db:
         self.conn = sqlite3.connect(str(path), check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys=ON")
+        self.conn.execute("PRAGMA secure_delete=ON")  # deleted and replaced text is overwritten with zeros
         if str(path) != ":memory:":
             self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
@@ -195,7 +196,22 @@ class Db:
                 if plain:
                     self.conn.execute("UPDATE accounts SET " + ", ".join(f"{k}=?" for k in plain) + " WHERE id=?",
                                       [self.seal(row[k]) for k in plain] + [row["id"]])
+                    self.conn.execute("UPDATE settings SET value='' WHERE key='file_cleaned'")
             self.conn.commit()
+            if not self.get_setting("file_cleaned"):
+                self.clean_file()
+
+    def clean_file(self) -> None:
+        """Rewrites the database file, so that old text (plain, or under an old master password)
+        is not left in its free space or in the -wal file."""
+        with self.lock:
+            try:
+                self.conn.execute("VACUUM")
+                busy = self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+                if not busy:
+                    self.set_setting("file_cleaned", "1")
+            except sqlite3.Error:
+                pass  # disk full or file in use: the data stays as it was, tried again at the next unlock
 
     def add_account(self, *, name="", login="", email="", password_enc=None, email_password_enc=None,
                     omega_until="", notes="") -> int:
@@ -305,6 +321,7 @@ class Db:
                 for char_id, token in tokens:
                     c.execute("UPDATE characters SET refresh_enc=? WHERE character_id=?",
                               (new_vault.encrypt(token), char_id))
+                settings = {**settings, "file_cleaned": ""}
                 if secret_hex:
                     settings = {**settings, "client_secret_enc": new_vault.encrypt(secret).hex()}
                 for key, value in settings.items():
@@ -315,6 +332,7 @@ class Db:
                 c.rollback()
                 self.vault = old
                 raise
+            self.clean_file()
 
     # --- names and prices --------------------------------------------------------
 

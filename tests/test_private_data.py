@@ -1,10 +1,12 @@
 """What can be read in the raw database file."""
 
+import sqlite3
+
 import pytest
 
 from evekonta import csvio, reports
-from evekonta.crypto import Vault
-from evekonta.storage import Db
+from evekonta.crypto import OLD_PBKDF2_ITERATIONS, Vault, derive_key, new_salt, verifier_for
+from evekonta.storage import SCHEMA, Db
 
 
 @pytest.fixture
@@ -78,4 +80,111 @@ def test_old_text_that_starts_like_encrypted_text_still_opens(vault):
     db.seal_accounts()
     assert [(a["name"], a["notes"]) for a in db.list_accounts()] == [(t, t) for t in texts]
     assert not set(texts) & {v for r in db.query("SELECT name, notes FROM accounts") for v in tuple(r)}
+    db.close()
+
+
+OLD_TEXTS = (b"old_login", b"old@example.com", b"old note", b"old name")
+
+
+def old_database(path, *, sealed_with: Vault | None = None):
+    """A database file with 40 accounts as 1.2 left it (all plain text), or, with a vault,
+    as 1.3 left it after its upgrade: only the name is still plain in the table, but the
+    old rows can be read in the free space of the file."""
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA secure_delete=OFF")
+    conn.executescript(SCHEMA)
+    for i in range(40):
+        conn.execute("INSERT INTO accounts(name, login, email, notes, created_at) VALUES(?,?,?,?,'')",
+                     (f"old name {i}", f"old_login{i}", f"old@example.com{i}", f"old note {i} " * 20))
+    conn.commit()
+    if sealed_with:
+        for row in conn.execute("SELECT login, email, notes, id FROM accounts").fetchall():
+            conn.execute("UPDATE accounts SET login=?, email=?, notes=? WHERE id=?",
+                         [*("enc:" + sealed_with.encrypt(text).hex() for text in row[:3]), row[3]])
+        conn.commit()
+    conn.close()
+    assert all(text in raw(path) for text in OLD_TEXTS)
+
+
+def test_nothing_of_an_old_plain_database_is_readable_after_unlock(monkeypatch, tmp_path):
+    from evekonta import gui
+
+    path = tmp_path / "accounts.sqlite3"
+    old_database(path)
+    db = Db(path)
+    salt = new_salt()
+    db.set_setting("master_salt", salt.hex())
+    db.set_setting("master_verifier", verifier_for(derive_key("main password", salt, OLD_PBKDF2_ITERATIONS)))
+    monkeypatch.setattr(gui.simpledialog, "askstring", lambda *a, **k: "main password")
+    assert gui.ask_master_password(None, db) is not None
+    while_open = raw(path)
+    accounts = db.list_accounts()
+    assert len(accounts) == 40 and accounts[0]["name"] == "old name 0" and accounts[0]["login"] == "old_login0"
+    db.close()
+    for text in OLD_TEXTS:
+        assert text not in while_open and text not in raw(path)
+
+
+def test_a_database_upgraded_by_1_3_is_cleaned_once(vault, tmp_path):
+    path = tmp_path / "accounts.sqlite3"
+    old_database(path, sealed_with=vault)
+    for start in (1, 2):
+        db = Db(path)
+        db.vault = vault
+        statements = []
+        db.conn.set_trace_callback(statements.append)
+        db.seal_accounts()
+        assert statements.count("VACUUM") == (1 if start == 1 else 0)
+        for text in OLD_TEXTS:
+            assert text not in raw(path)
+        assert db.get_account(1)["login"] == "old_login0" and len(db.list_accounts("old note")) == 40
+        db.close()
+
+    # an older version was used in between and saved a plain name: clean again
+    conn = sqlite3.connect(path)
+    conn.execute("UPDATE accounts SET name='old name again' WHERE id=1")
+    conn.commit()
+    conn.close()
+    db = Db(path)
+    db.vault = vault
+    db.seal_accounts()
+    assert b"old name" not in raw(path) and db.get_account(1)["name"] == "old name again"
+    db.close()
+
+
+def test_a_failed_clean_up_loses_nothing_and_is_tried_again(vault, tmp_path):
+    path = tmp_path / "accounts.sqlite3"
+    db = Db(path)
+    db.vault = vault
+    db.add_account(name="main", login="main_login")
+    db.conn.execute("PRAGMA busy_timeout=0")
+    other = sqlite3.connect(path)
+    other.execute("BEGIN IMMEDIATE")  # another program writes: VACUUM is refused
+    db.seal_accounts()
+    assert db.get_setting("file_cleaned") == "" and db.get_account(1)["login"] == "main_login"
+    other.rollback()
+    other.execute("BEGIN")
+    other.execute("SELECT * FROM accounts").fetchall()  # another program reads: the -wal file must stay
+    db.seal_accounts()
+    assert db.get_setting("file_cleaned") == "" and db.get_account(1)["login"] == "main_login"
+    other.close()
+    db.seal_accounts()
+    assert db.get_setting("file_cleaned") == "1" and db.get_account(1)["login"] == "main_login"
+    db.close()
+
+
+def test_deleted_and_re_encrypted_data_leaves_the_file(vault, tmp_path):
+    path = tmp_path / "accounts.sqlite3"
+    db = Db(path)
+    db.vault = vault
+    db.seal_accounts()
+    gone = db.add_account(login="gone_login")
+    kept = db.add_account(login="kept_login")
+    old = [row["login"].encode() for row in db.query("SELECT login FROM accounts")]
+    assert all(text in raw(path) for text in old)
+    db.delete_account(gone)
+    db.rekey(Vault(b"n" * 32, use_dpapi=False), {})
+    assert not any(text in raw(path) for text in old)
+    assert db.get_account(kept)["login"] == "kept_login" and db.get_setting("file_cleaned") == "1"
     db.close()
