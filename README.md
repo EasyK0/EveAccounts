@@ -92,7 +92,7 @@ pytest
 ruff check .
 ```
 
-The tests run the whole flow, from token refresh to alerts, against fake API responses and need no network. Some of them read the raw bytes of a database file and check that no login, e-mail, note or account name can be found in it. CI runs them on Windows with Python 3.11 and 3.13.
+The tests run the whole flow, from token refresh to alerts, against fake API responses and need no network. Some of them read the raw bytes of a database file and check that no login, e-mail, note or account name can be found in it. Run them on Windows: on other systems a few of them fail. CI uses Windows with Python 3.11 and 3.13.
 
 ## License
 
